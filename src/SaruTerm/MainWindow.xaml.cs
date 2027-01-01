@@ -19,6 +19,7 @@ public partial class MainWindow : Window
     private readonly ShellProfile _profile;
     private readonly string? _directory;
     private readonly SessionLog _log;
+    private readonly TmuxRecorder? _tmux;
     private bool _recording = true;
     private string? _titleDetail;
     private readonly CancellationTokenSource _closing = new();
@@ -39,6 +40,7 @@ public partial class MainWindow : Window
         _profile = profile;
         _directory = directory;
         _log = new SessionLog(Environment.GetEnvironmentVariable("SARUTERM_LOG_ROOT"), LogFailed);
+        if (profile.MonitorTmux) _tmux = new TmuxRecorder(profile, _log);
         Record("session.start", new
         {
             shell = profile.Label, profile = profile.Key,
@@ -166,11 +168,13 @@ public partial class MainWindow : Window
                 _directory ?? ShellProfile.DefaultDirectory, columns, rows,
                 QueueOutput, code =>
                 {
+                    _tmux?.Stop("exit");
                     Record("shell.exit", new { code });
                     QueueOutput($"\r\n\x1b[90m[プロセスはコード {code} で終了しました。Enter で閉じます]\x1b[0m\r\n");
                     _output.Writer.TryComplete();
-                });
+                }, _tmux?.Marker);
             Record("shell.start", new { pid = _session.ProcessId, cols = columns, rows });
+            if (_recording) _tmux?.Start();
             EditMenu.IsEnabled = ViewMenu.IsEnabled = ToolsMenu.IsEnabled = true;
             Browser.Focus();
             Post(new { type = "focus" });
@@ -187,7 +191,11 @@ public partial class MainWindow : Window
     private void QueueOutput(string text)
     {
         if (_closing.IsCancellationRequested) return;
-        Record("output", new { text });
+        lock (_log)
+        {
+            if (_recording) _log.Record("output", _tmux?.Interval is int tmuxInterval
+                ? new { text, tmuxInterval } : new { text });
+        }
         try { _output.Writer.WriteAsync(text, _closing.Token).AsTask().GetAwaiter().GetResult(); }
         catch (OperationCanceledException) { }
     }
@@ -205,6 +213,7 @@ public partial class MainWindow : Window
                 await _rendered.Task.WaitAsync(_closing.Token);
             }
             _finished = true;
+            _tmux?.Stop("exit");
             SetSharing(ShareMode.Off);
             ToolsMenu.IsEnabled = PasteMenu.IsEnabled = false;
             SetWindowTitle("終了しました");
@@ -235,6 +244,7 @@ public partial class MainWindow : Window
     {
         if (_closing.IsCancellationRequested) return;
         Record("error", new { message });
+        _tmux?.Stop("error");
         _closing.Cancel();
         SetSharing(ShareMode.Off);
         ToolsMenu.IsEnabled = EditMenu.IsEnabled = ViewMenu.IsEnabled = false;
@@ -249,12 +259,14 @@ public partial class MainWindow : Window
         SetSharing(ShareMode.Off);
         _pulseTimer.Stop();
         _copyTimer.Stop();
+        _tmux?.Stop("closed");
         _session?.Dispose();
         lock (_log)
         {
             _log.Record("session.close", new { recording = _recording });
             _recording = false;
         }
+        _tmux?.WaitForStop();
         _log.Dispose();
         Browser.Dispose();
     }
@@ -275,6 +287,7 @@ public partial class MainWindow : Window
     {
         Dispatcher.InvokeAsync(() =>
         {
+            _tmux?.Stop("error");
             lock (_log) _recording = false;
             RecordLogMenu.IsEnabled = RecordLogMenu.IsChecked = false;
             SetWindowTitle(_titleDetail);
@@ -288,7 +301,10 @@ public partial class MainWindow : Window
         lock (_log)
         {
             _recording = RecordLogMenu.IsChecked;
+            if (!_recording) _tmux?.Stop("pause");
             _log.Record(_recording ? "recording.resume" : "recording.pause", new { });
+            if (_recording && _session != null && !_finished && !_closing.IsCancellationRequested)
+                _tmux?.Start();
         }
         // Resizing the terminal on resume makes ConPTY replay text from the paused session.
         SetWindowTitle(_titleDetail);

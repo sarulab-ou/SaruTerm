@@ -1,0 +1,52 @@
+{"time":"2027-01-01T09:00:00.000+09:00","event":"session.start","data":{"shell":"WSL","profile":"wsl","directory":"~"}}
+{"time":"2027-01-01T09:00:00.010+09:00","event":"shell.start","data":{"pid":9000,"cols":140,"rows":42}}
+{"time":"2027-01-01T09:00:00.100+09:00","event":"output","data":{"text":"通常端末 開始\r\n$ tmux attach -t lab"}}
+{"time":"2027-01-01T09:00:00.110+09:00","event":"input","data":{"key":"enter","line":"$ tmux attach -t lab"}}
+{"time":"2027-01-01T09:00:00.120+09:00","event":"output","data":{"text":"\r\n"}}
+{"time":"2027-01-01T09:00:01.000+09:00","event":"tmux.attach","data":{"serverId":"s120-100000","sessionId":"$0","intervalId":1,"sessionName":"lab"}}
+{"time":"2027-01-01T09:00:01.010+09:00","event":"tmux.window.open","data":{"serverId":"s120-100000","sessionId":"$0","windowId":"@0","windowName":"work"}}
+{"time":"2027-01-01T09:00:01.020+09:00","event":"tmux.pane.open","data":{"serverId":"s120-100000","sessionId":"$0","windowId":"@0","pane":"%0","title":"build","command":"make"}}
+{"time":"2027-01-01T09:00:01.030+09:00","event":"tmux.pane.open","data":{"serverId":"s120-100000","sessionId":"$0","windowId":"@0","pane":"%1","title":"server","command":"node"}}
+{"time":"2027-01-01T09:00:01.040+09:00","event":"tmux.pane.open","data":{"serverId":"s120-100000","sessionId":"$0","windowId":"@0","pane":"%2","title":"experiment","command":"run"}}
+{"time":"2027-01-01T09:00:01.050+09:00","event":"tmux.pane.open","data":{"serverId":"s120-100000","sessionId":"$0","windowId":"@0","pane":"%3","title":"watch","command":"watch"}}
+{"time":"2027-01-01T09:00:01.060+09:00","event":"tmux.pane.select","data":{"serverId":"s120-100000","sessionId":"$0","windowId":"@0","pane":"%0"}}
+{"time":"2027-01-01T09:00:01.070+09:00","event":"output","data":{"text":"RAW-1 4 ペイン\r\n","tmuxInterval":1}}
+{"time":"2027-01-01T09:00:02.000+09:00","event":"tmux.output","data":{"serverId":"s120-100000","sessionId":"$0","windowId":"@0","pane":"%0","text":"\u001b[3"}}
+{"time":"2027-01-01T09:00:02.010+09:00","event":"tmux.output","data":{"serverId":"s120-100000","sessionId":"$0","windowId":"@0","pane":"%1","text":"server 200 OK\r\n"}}
+{"time":"2027-01-01T09:00:02.020+09:00","event":"tmux.output","data":{"serverId":"s120-100000","sessionId":"$0","windowId":"@0","pane":"%2","text":"experiment 測"}}
+{"time":"2027-01-01T09:00:02.030+09:00","event":"tmux.output","data":{"serverId":"s120-100000","sessionId":"$0","windowId":"@0","pane":"%3","text":"watch 10%\r"}}
+{"time":"2027-01-01T09:00:02.040+09:00","event":"tmux.output","data":{"serverId":"s120-100000","sessionId":"$0","windowId":"@0","pane":"%0","text":"2mbuild 成"}}
+{"time":"2027-01-01T09:00:02.050+09:00","event":"tmux.output","data":{"serverId":"s120-100000","sessionId":"$0","windowId":"@0","pane":"%2","text":"定 1\r\n"}}
+{"time":"2027-01-01T09:00:02.060+09:00","event":"tmux.output","data":{"serverId":"s120-100000","sessionId":"$0","windowId":"@0","pane":"%0","text":"功\u001b[0m\r\n"}}
+{"time":"2027-01-01T09:00:02.070+09:00","event":"tmux.output","data":{"serverId":"s120-100000","sessionId":"$0","windowId":"@0","pane":"%3","text":"watch 90%\r\n"}}
+{"time":"2027-01-01T09:00:03.000+09:00","event":"tmux.pane.select","data":{"serverId":"s120-100000","sessionId":"$0","windowId":"@0","pane":"%2"}}
+{"time":"2027-01-01T09:00:03.010+09:00","event":"tmux.window.open","data":{"serverId":"s120-100000","sessionId":"$0","windowId":"@1","windowName":"analysis"}}
+{"time":"2027-01-01T09:00:03.020+09:00","event":"tmux.pane.update","data":{"serverId":"s120-100000","sessionId":"$0","windowId":"@1","pane":"%2","title":"experiment","command":"analyze"}}
+{"time":"2027-01-01T09:00:03.030+09:00","event":"tmux.window.update","data":{"serverId":"s120-100000","sessionId":"$0","windowId":"@0","windowName":"services"}}
+{"time":"2027-01-01T09:00:03.040+09:00","event":"tmux.output","data":{"serverId":"s120-100000","sessionId":"$0","windowId":"@1","pane":"%2","text":"experiment 移動後\r\n"}}
+{"time":"2027-01-01T09:00:03.050+09:00","event":"tmux.pane.close","data":{"serverId":"s120-100000","sessionId":"$0","windowId":"@1","pane":"%2"}}
+{"time":"2027-01-01T09:00:03.060+09:00","event":"tmux.window.close","data":{"serverId":"s120-100000","sessionId":"$0","windowId":"@1"}}
+{"time":"2027-01-01T09:00:03.070+09:00","event":"tmux.pane.select","data":{"serverId":"s120-100000","sessionId":"$0","windowId":"@0","pane":"%0"}}
+{"time":"2027-01-01T09:00:04.000+09:00","event":"tmux.detach","data":{"serverId":"s120-100000","sessionId":"$0","intervalId":1,"reason":"detached"}}
+{"time":"2027-01-01T09:00:04.100+09:00","event":"output","data":{"text":"通常端末 再接続前\r\n"}}
+{"time":"2027-01-01T09:00:05.000+09:00","event":"tmux.attach","data":{"serverId":"s120-100000","sessionId":"$1","intervalId":2,"sessionName":"lab-alt"}}
+{"time":"2027-01-01T09:00:05.010+09:00","event":"tmux.window.open","data":{"serverId":"s120-100000","sessionId":"$1","windowId":"@0","windowName":"services"}}
+{"time":"2027-01-01T09:00:05.020+09:00","event":"tmux.pane.open","data":{"serverId":"s120-100000","sessionId":"$1","windowId":"@0","pane":"%0","title":"build","command":"make"}}
+{"time":"2027-01-01T09:00:05.030+09:00","event":"tmux.pane.open","data":{"serverId":"s120-100000","sessionId":"$1","windowId":"@0","pane":"%1","title":"server","command":"node"}}
+{"time":"2027-01-01T09:00:05.040+09:00","event":"tmux.pane.open","data":{"serverId":"s120-100000","sessionId":"$1","windowId":"@0","pane":"%3","title":"watch","command":"watch"}}
+{"time":"2027-01-01T09:00:05.050+09:00","event":"tmux.pane.select","data":{"serverId":"s120-100000","sessionId":"$1","windowId":"@0","pane":"%0"}}
+{"time":"2027-01-01T09:00:05.060+09:00","event":"output","data":{"text":"RAW-2 再描画\r\n","tmuxInterval":2}}
+{"time":"2027-01-01T09:00:05.070+09:00","event":"tmux.output","data":{"serverId":"s120-100000","sessionId":"$1","windowId":"@0","pane":"%0","text":"build 再開\r\n"}}
+{"time":"2027-01-01T09:00:05.080+09:00","event":"tmux.output","data":{"serverId":"s120-100000","sessionId":"$1","windowId":"@0","pane":"%1","text":"server 204\r\n"}}
+{"time":"2027-01-01T09:00:06.000+09:00","event":"tmux.detach","data":{"serverId":"s120-100000","sessionId":"$1","intervalId":2,"reason":"detached"}}
+{"time":"2027-01-01T09:00:06.100+09:00","event":"output","data":{"text":"通常端末 別サーバーへ\r\n"}}
+{"time":"2027-01-01T09:00:07.000+09:00","event":"tmux.attach","data":{"serverId":"s245-200000","sessionId":"$0","intervalId":3,"sessionName":"release"}}
+{"time":"2027-01-01T09:00:07.010+09:00","event":"tmux.window.open","data":{"serverId":"s245-200000","sessionId":"$0","windowId":"@0","windowName":"tasks"}}
+{"time":"2027-01-01T09:00:07.020+09:00","event":"tmux.pane.open","data":{"serverId":"s245-200000","sessionId":"$0","windowId":"@0","pane":"%0","title":"deploy","command":"publish"}}
+{"time":"2027-01-01T09:00:07.030+09:00","event":"tmux.pane.select","data":{"serverId":"s245-200000","sessionId":"$0","windowId":"@0","pane":"%0"}}
+{"time":"2027-01-01T09:00:07.040+09:00","event":"output","data":{"text":"RAW-3 別サーバー\r\n","tmuxInterval":3}}
+{"time":"2027-01-01T09:00:07.050+09:00","event":"tmux.output","data":{"serverId":"s245-200000","sessionId":"$0","windowId":"@0","pane":"%0","text":"deploy 完了\r\n"}}
+{"time":"2027-01-01T09:00:08.000+09:00","event":"tmux.detach","data":{"serverId":"s245-200000","sessionId":"$0","intervalId":3,"reason":"detached"}}
+{"time":"2027-01-01T09:00:08.100+09:00","event":"output","data":{"text":"通常端末 終了\r\n"}}
+{"time":"2027-01-01T09:00:08.200+09:00","event":"shell.exit","data":{"code":0}}
+{"time":"2027-01-01T09:00:08.300+09:00","event":"session.close","data":{"recording":true}}

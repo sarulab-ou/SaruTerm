@@ -20,7 +20,7 @@ internal sealed class ConPtySession : IDisposable
     public int ProcessId { get; }
 
     public static ConPtySession Start(string executable, string arguments, string workingDirectory,
-        int columns, int rows, Action<string> output, Action<int> exited)
+        int columns, int rows, Action<string> output, Action<int> exited, string? wslWindow = null)
     {
         var input = new AnonymousPipeServerStream(PipeDirection.Out);
         AnonymousPipeServerStream? result = null;
@@ -33,7 +33,7 @@ internal sealed class ConPtySession : IDisposable
             using var outputWrite = result.ClientSafePipeHandle;
             Marshal.ThrowExceptionForHR(CreatePseudoConsole(
                 SizeOf(columns, rows), inputRead, outputWrite, 0, out console));
-            var child = Launch(console, executable, arguments, workingDirectory);
+            var child = Launch(console, executable, arguments, workingDirectory, wslWindow);
             return new ConPtySession(console, child, input, result, output, exited);
         }
         catch
@@ -154,15 +154,29 @@ internal sealed class ConPtySession : IDisposable
         }
     }
 
-    private static ProcessInfo Launch(nint console, string executable, string arguments, string directory)
+    // Only this shell inherits the marker. Leave the parent, login profile and command line alone.
+    private static nint WslEnvironment(string marker)
+    {
+        var variables = Environment.GetEnvironmentVariables();
+        const string name = "SARUTERM_WINDOW";
+        variables[name] = marker;
+        variables["WSLENV"] = name + "/u" + (variables["WSLENV"] is string { Length: > 0 } old ? ":" + old : "");
+        var block = string.Concat(variables.Keys.Cast<string>().Order(StringComparer.OrdinalIgnoreCase)
+            .Select(key => $"{key}={variables[key]}\0"));
+        return Marshal.StringToHGlobalUni(block);
+    }
+
+    private static ProcessInfo Launch(nint console, string executable, string arguments, string directory, string? wslWindow)
     {
         const nuint PseudoConsoleAttribute = 0x00020016;
         const uint ExtendedStartupInfoPresent = 0x00080000;
+        const uint CreateUnicodeEnvironment = 0x00000400;
         const int StartfUseStdHandles = 0x100;
         nuint bytes = 0;
         InitializeProcThreadAttributeList(0, 1, 0, ref bytes);
         if (bytes == 0) throw new Win32Exception();
         nint list = Marshal.AllocHGlobal(checked((nint)bytes));
+        nint environment = 0;
         bool initialized = false;
         try
         {
@@ -179,8 +193,9 @@ internal sealed class ConPtySession : IDisposable
                 Attributes = list
             };
             var command = new StringBuilder($"\"{executable}\" {arguments}");
-            if (!CreateProcessW(executable, command, 0, 0, false, ExtendedStartupInfoPresent,
-                    0, directory, ref startup, out var child))
+            if (wslWindow != null) environment = WslEnvironment(wslWindow);
+            if (!CreateProcessW(executable, command, 0, 0, false, ExtendedStartupInfoPresent | CreateUnicodeEnvironment,
+                    environment, directory, ref startup, out var child))
                 throw new Win32Exception();
             CloseHandle(child.Thread);
             return child;
@@ -189,6 +204,7 @@ internal sealed class ConPtySession : IDisposable
         {
             if (initialized) DeleteProcThreadAttributeList(list);
             Marshal.FreeHGlobal(list);
+            Marshal.FreeHGlobal(environment);
         }
     }
 

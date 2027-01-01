@@ -23,7 +23,7 @@ public partial class App : Application
     }
 }
 
-internal sealed record UserSettings(string? DefaultProfile = null, string? WslDistribution = null)
+internal sealed record UserSettings(string? DefaultProfile = null, string? WslDistribution = null, bool TmuxLogging = true)
 {
     public static UserSettings Load()
     {
@@ -51,6 +51,8 @@ internal sealed record UserSettings(string? DefaultProfile = null, string? WslDi
 internal sealed record ShellProfile(string Key, string Label, string Executable, string Arguments)
 {
     private static readonly UserSettings Settings = UserSettings.Load();
+    public bool MonitorTmux => Key == "wsl" && Settings.TmuxLogging;
+    public string? Distribution => Settings.WslDistribution;
     private static readonly string SystemDir = Environment.SystemDirectory;
     private static readonly string PowerShell7 = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"PowerShell\7\pwsh.exe");

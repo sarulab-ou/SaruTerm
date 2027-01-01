@@ -27,7 +27,11 @@ try {
     Copy-Item -LiteralPath (Join-Path $bridge 'SaruTerm.Mcp.exe') -Destination $payload -Force
     Copy-Item -LiteralPath (Join-Path $root 'README.md') -Destination $payload -Force
     $docs = New-Item -ItemType Directory -Path (Join-Path $payload 'docs') -Force
-    Copy-Item -LiteralPath (Join-Path $root 'docs/development.md') -Destination $docs.FullName -Force
+    foreach ($name in 'development.md', 'tmux-log-format.md', 'sarujl-tmux-prompt.md') {
+        Copy-Item -LiteralPath (Join-Path $root "docs/$name") -Destination $docs.FullName -Force
+    }
+    $samples = New-Item -ItemType Directory -Path (Join-Path $docs.FullName 'samples') -Force
+    Copy-Item -LiteralPath (Join-Path $root 'docs/samples/tmux.jsonl') -Destination $samples.FullName -Force
     $folders = (Get-Content -Raw -LiteralPath 'src/SaruTerm/obj/project.assets.json' | ConvertFrom-Json -AsHashtable).packageFolders.Keys
     $runtime = Get-Content -Raw -LiteralPath (Join-Path $payload 'SaruTerm.runtimeconfig.json') | ConvertFrom-Json
     foreach ($framework in $runtime.runtimeOptions.includedFrameworks) {

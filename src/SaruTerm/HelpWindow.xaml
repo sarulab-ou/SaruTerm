@@ -25,7 +25,7 @@
             </Grid>
             <TextBlock FontWeight="SemiBold" Margin="0,16,0,5">操作ログ</TextBlock>
             <TextBlock TextWrapping="Wrap" LineHeight="21" Foreground="#343A40">
-                端末出力と操作をデスクトップの SaruTerm\年\月 に自動保存します。「ファイル」でログを開いたり、記録を一時停止したりできます。端末出力に含まれる秘密情報も平文で残ります。
+                端末出力と操作をデスクトップの SaruTerm\年\月 に平文で保存します。WSL の tmux では同じセッションの非表示ペインも対象です。「ファイル」から閲覧・一時停止できます。
             </TextBlock>
             <TextBlock FontWeight="SemiBold" Margin="0,18,0,7">Codex との接続</TextBlock>
             <TextBlock TextWrapping="Wrap" LineHeight="22" Foreground="#343A40">

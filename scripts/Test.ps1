@@ -1,5 +1,5 @@
 #requires -Version 7.0
-param([string]$DefaultWsl, [string]$UpdateZip)
+param([string]$DefaultWsl, [string]$UpdateZip, [string]$TmuxWsl)
 $ErrorActionPreference = 'Stop'
 $env:PYTHONUTF8 = '1'
 $env:PYTHONIOENCODING = 'utf-8'
@@ -19,5 +19,9 @@ try {
     if ($DefaultWsl) {
         & dotnet run --project 'tests/WindowSmoke' -c Release --no-build -- --default-wsl $DefaultWsl
         if ($LASTEXITCODE -ne 0) { throw 'WSL default profile test failed.' }
+    }
+    if ($TmuxWsl) {
+        & dotnet run --project 'tests/WindowSmoke' -c Release --no-build -- --tmux $TmuxWsl
+        if ($LASTEXITCODE -ne 0) { throw 'WSL tmux logging test failed.' }
     }
 } finally { Pop-Location }

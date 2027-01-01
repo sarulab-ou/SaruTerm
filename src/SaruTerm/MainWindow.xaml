@@ -23,7 +23,7 @@
                     <MenuItem x:Name="ProfilesMenu" Header="シェルを選んで開く(_S)"/>
                     <Separator/>
                     <MenuItem x:Name="RecordLogMenu" Header="操作ログを記録(_L)" IsCheckable="True" IsChecked="True"
-                              ToolTip="このウィンドウの端末出力と操作をデスクトップに保存します。" Click="ToggleLog"/>
+                              ToolTip="端末出力と操作を保存します。WSL の tmux では同じセッションの非表示ペインも対象です。" Click="ToggleLog"/>
                     <MenuItem x:Name="OpenLogMenu" Header="このウィンドウのログを開く(_O)" Click="OpenLog"/>
                     <Separator/>
                     <MenuItem Header="閉じる(_X)" InputGestureText="Alt+F4" Click="CloseWindow"/>

@@ -8,7 +8,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using SaruTerm;
 
-internal static class Program
+internal static partial class Program
 {
     [STAThread]
     private static int Main(string[] args)
@@ -25,9 +25,12 @@ internal static class Program
             {
                 if (args is ["--default-wsl", string distribution])
                     await CheckWslAsync(distribution);
+                else if (args is ["--tmux", string tmuxDistribution])
+                    await CheckTmuxAsync(tmuxDistribution);
                 else
                 {
                     SessionLogChecks.Run(logs.FullName);
+                    await ControlCodecChecks.RunAsync();
                     await ExerciseAsync();
                     await CheckLogFailureAsync(logs.FullName);
                     Console.WriteLine("Window OK: session logs, menus, ID copy, help, search, zoom, stdio MCP, two shells, permissions, Japanese I/O, color and red pulse.");

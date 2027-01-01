@@ -19,6 +19,20 @@ dotnet build SaruTerm.slnx -c Release
 
 GUI テスト中の操作ログは環境変数 `SARUTERM_LOG_ROOT` でテスト用の一時フォルダーに分離します。通常起動時の保存先は Windows のデスクトップにある `SaruTerm` フォルダーです。テストでは同時起動時の連番、書き込み失敗、終了時の書き出し、MCP 権限、一時停止を検証します。WSL の追加テストでは、エコーを無効にした入力がログに残らないことも確認します。
 
+## WSL の tmux 記録をテストする
+
+`WindowSmoke` は通常の試験で Control Mode のエスケープ、UTF-8 の分割と不正データを検証します。実際の tmux を使う追加試験では、SaruTerm の `wslDistribution` に設定したディストリビューション名を指定します。WSL に `/usr/bin/tmux`、`/usr/bin/perl`、Bash があり、ペイン別記録が有効な環境で実行します。
+
+```powershell
+./scripts/Test.ps1 -DefaultWsl Ubuntu-24.04-WSL1 -TmuxWsl Ubuntu-24.04-WSL1
+# ビルド後に tmux の結合テストだけを再実行する場合
+dotnet run --no-build --project tests/WindowSmoke -c Release -- --tmux Ubuntu-24.04-WSL1
+```
+
+テストは通常のシェルから専用のランダムな `-L` ソケットと `-f /dev/null` を指定して tmux を起動します。2 分割・4 分割、ペインの移動と削除、最大化、タイトル、別セッション、同時出力、記録停止と再開、再接続、サーバー再起動、端末終了後の後始末を実際の JSONL で確認します。開発用の `Tmux/discover.pl` はビルド時にアセンブリへ埋め込みます。WSL 内にスクリプトは配置しません。
+
+仕様は [tmux-log-format.md](tmux-log-format.md)、SaruJL 開発用の依頼文は [sarujl-tmux-prompt.md](sarujl-tmux-prompt.md) にあります。
+
 ## Windows 向けの配布
 
 ```powershell
@@ -26,7 +40,7 @@ GUI テスト中の操作ログは環境変数 `SARUTERM_LOG_ROOT` でテスト�
 ./scripts/Build-Installer.ps1
 ./scripts/Test-Installer.ps1
 ./scripts/Test-Codex.ps1
-./scripts/Test.ps1 -UpdateZip artifacts/release/SaruTerm-0.1.4-Update-x64.zip
+./scripts/Test.ps1 -UpdateZip artifacts/release/SaruTerm-0.1.5-Update-x64.zip
 ```
 
 - NSIS は Ubuntu のパッケージをハッシュ確認して `.tools` に展開します。システムへのインストールは行いません。
