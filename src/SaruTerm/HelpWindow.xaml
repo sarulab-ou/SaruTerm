@@ -1,0 +1,48 @@
+<Window x:Class="SaruTerm.HelpWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="SaruTerm ヘルプ" Icon="SaruTerm.ico" Width="510" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Background="#202020" Foreground="#EEEEEE"
+        FontFamily="Segoe UI, Yu Gothic UI" FontSize="14" ThemeMode="Dark">
+    <StackPanel Margin="24,21,24,18">
+        <StackPanel Orientation="Horizontal" Margin="0,0,0,18">
+            <Image Source="SaruTerm.ico" Width="36" Height="36" Margin="0,0,12,0"/>
+            <TextBlock FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center">SaruTerm</TextBlock>
+            <TextBlock x:Name="VersionLabel" Margin="10,6,0,0" Foreground="#C6C6C6" VerticalAlignment="Center"/>
+        </StackPanel>
+        <StackPanel x:Name="Guide" Visibility="Collapsed">
+            <TextBlock FontWeight="SemiBold" Margin="0,0,0,5">キーボード操作</TextBlock>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="180"/>
+                    <ColumnDefinition/>
+                </Grid.ColumnDefinitions>
+                <TextBlock LineHeight="23" Foreground="#D1D1D1">
+                    新しいウィンドウ<LineBreak/>コピー / 貼り付け<LineBreak/>検索<LineBreak/>文字サイズ<LineBreak/>MCP 共有の停止
+                </TextBlock>
+                <TextBlock Grid.Column="1" LineHeight="23" FontFamily="Consolas">
+                    Ctrl+Shift+N<LineBreak/>Ctrl+Shift+C / Ctrl+Shift+V<LineBreak/>Ctrl+Shift+F<LineBreak/>Ctrl+Plus / Minus / 0<LineBreak/>Ctrl+Shift+M
+                </TextBlock>
+            </Grid>
+            <TextBlock FontWeight="SemiBold" Margin="0,18,0,7">Codex との接続</TextBlock>
+            <TextBlock TextWrapping="Wrap" LineHeight="22" Foreground="#D1D1D1">
+                下のコマンドを PowerShell で一度実行し、Codex を再起動します。共有するウィンドウで「MCP オフ」を押し、権限を選びます。
+            </TextBlock>
+            <TextBox x:Name="Command" Margin="0,10,0,8" TextWrapping="Wrap" IsReadOnly="True"
+                     Padding="9" FontSize="13" FontFamily="Consolas" Background="#131313"/>
+            <TextBlock TextWrapping="Wrap" Foreground="#BDBDBD" FontSize="12" LineHeight="20">
+                赤い枠の点滅は MCP のアクセスを示します。人間と AI の入力は同じシェルに届くため、入力中は操作を交代してください。
+            </TextBlock>
+        </StackPanel>
+        <StackPanel x:Name="Updates" Visibility="Collapsed">
+            <TextBlock x:Name="Status" TextWrapping="Wrap" LineHeight="23" MinHeight="65"/>
+            <ProgressBar x:Name="Progress" IsIndeterminate="True" Height="5" Margin="0,16,0,0"/>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,22,0,0">
+            <Button x:Name="CopyButton" Visibility="Collapsed" Padding="12,6" Margin="0,0,9,0"
+                    Content="登録コマンドをコピー" Click="CopyRegistration"/>
+            <Button x:Name="UpdateButton" Visibility="Collapsed" Padding="12,6" Margin="0,0,9,0"
+                    Content="ダウンロードして再起動" Click="Download"/>
+            <Button IsCancel="True" Padding="18,6" Content="閉じる"/>
+        </StackPanel>
+    </StackPanel>
+</Window>

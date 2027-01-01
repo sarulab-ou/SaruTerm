@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/SaruTerm/SaruTerm.csproj" />
+    <Project Path="src/SaruTerm.Mcp/SaruTerm.Mcp.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ConPtySmoke/ConPtySmoke.csproj" />
+    <Project Path="tests/McpSmoke/McpSmoke.csproj" />
+    <Project Path="tests/UpdateSmoke/UpdateSmoke.csproj" />
+    <Project Path="tests/WindowSmoke/WindowSmoke.csproj" />
+  </Folder>
+</Solution>

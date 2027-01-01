@@ -1,0 +1,304 @@
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Threading;
+using SaruTerm;
+
+internal static class Program
+{
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        app.Startup += async (_, _) =>
+        {
+            int code = 1;
+            try
+            {
+                if (args is ["--default-wsl", string distribution])
+                    await CheckWslAsync(distribution);
+                else
+                {
+                    await ExerciseAsync();
+                    Console.WriteLine("Window OK: menus, help, search, zoom, stdio MCP, two shells, permissions, Japanese I/O, color and red pulse.");
+                }
+                code = 0;
+            }
+            catch (Exception ex) { Console.Error.WriteLine(ex); }
+            finally { app.Shutdown(code); }
+        };
+        return app.Run();
+    }
+
+    private static async Task CheckWslAsync(string distribution)
+    {
+        var (profile, directory) = ShellProfile.Parse([]);
+        Check(profile.Key == "wsl" && profile.Label == distribution, "Unexpected default profile.");
+        Check(ShellProfile.Parse(["-p", "cmd"]).Item1.Key == "cmd", "Explicit profile did not take precedence.");
+        var window = new MainWindow(profile, directory) { ShowActivated = false };
+        window.Show();
+        await UntilAsync(() => Task.FromResult(window.SharingButton.IsEnabled), "ConPTY did not start.", 15);
+        Check(window.SharedId == null, "WSL was shared automatically.");
+        await using var client = new Client();
+        await client.InitializeAsync();
+        await UntilAsync(async () => !string.IsNullOrWhiteSpace(await ScreenAsync(window)), "No WSL output.", 12);
+        if (!window.SharingButton.IsEnabled) throw new Exception("WSL exited: " + await ScreenAsync(window));
+        window.SetSharing(ShareMode.Control);
+        var id = window.SharedId!;
+        await client.CallAsync("saruterm_send", new
+        {
+            id, text = """ printf 'SaruTerm-%s 日本語\n' "$WSL_DISTRO_NAME" """, enter = true
+        });
+        await UntilAsync(async () => (await ScreenAsync(window)).Contains($"SaruTerm-{distribution} 日本語"),
+            "The selected WSL distribution did not echo the expected marker.", 20);
+        Check((await client.CallAsync("saruterm_read", new { id })).Contains($"SaruTerm-{distribution} 日本語"),
+            "MCP could not read WSL output.");
+        window.SetSharing(ShareMode.Off);
+        Console.WriteLine($"WSL OK: default profile, CLI override, {distribution}, Japanese I/O via MCP.");
+    }
+
+    private static async Task ExerciseAsync()
+    {
+        var cmd = ShellProfile.All.Single(p => p.Key == "cmd");
+        MainWindow Open(double offset)
+        {
+            var window = new MainWindow(cmd, Environment.CurrentDirectory)
+            {
+                ShowActivated = false, Width = 820, Height = 415, Left = offset, Top = offset
+            };
+            window.Show();
+            return window;
+        }
+
+        // Use only IDs issued by the two windows we own, even if other terminals are running.
+        var first = Open(70);
+        var second = Open(30);
+        await Task.WhenAll(ReadyAsync(first), ReadyAsync(second));
+        Check(first.SharedId == null && second.SharedId == null, "A new terminal was shared by default.");
+        Check(Frame(first).A == 0 && Frame(second).A == 0, "Unexpected initial pulse.");
+        await CheckMenusAsync(first);
+
+        await using var mcp = new Client();
+        await mcp.InitializeAsync();
+        await ChooseSharingAsync(first, "オフ", "読み取りのみ");
+        var id = first.SharedId ?? throw new Exception("No shared ID.");
+        var list = await mcp.CallAsync("saruterm_list", new { });
+        Check(list.Contains(id), "Shared terminal missing from list.");
+        var read = await mcp.CallAsync("saruterm_read", new { id });
+        Check(read.TrimEnd().EndsWith('>'), "No cmd prompt in MCP screen.");
+        await mcp.CallAsync("saruterm_send", new { id, text = "echo DENIED", enter = true }, error: true);
+        await mcp.CallAsync("saruterm_key", new { id, key = "enter" }, error: true);
+        Check(!(await ScreenAsync(first)).Contains("DENIED"), "Read-only mode accepted input.");
+
+        await ChooseSharingAsync(first, "読み取りのみ", "読み書き");
+        await ChooseSharingAsync(second, "オフ", "読み取りのみ");
+        var otherId = second.SharedId ?? throw new Exception("Missing second ID.");
+        Check(first.SharedId == id && id != otherId, "Unexpected window IDs.");
+
+        // Write through the same xterm event that receives local input. MCP then uses
+        // the resulting shell state. The expanded value cannot come from command echo.
+        await first.Browser.ExecuteScriptAsync(@"term.input('set SARUTERM_SMOKE=日本語\r', true)");
+        await UntilAsync(async () => (await ScreenAsync(first)).Replace("\n", "").Contains("SARUTERM_SMOKE=日本語"),
+            "Local input did not reach cmd.");
+        await mcp.CallAsync("saruterm_send", new { id, text = "color 0a & echo SHARED_%SARUTERM_SMOKE%" });
+        await UntilAsync(async () => (await ScreenAsync(first)).Replace("\n", "").Contains("SHARED_%SARUTERM_SMOKE%"),
+            "MCP typing did not reach the terminal.");
+        await mcp.CallAsync("saruterm_key", new { id, key = "enter" });
+        await UntilAsync(async () => (await ScreenAsync(first)).Contains("SHARED_日本語"),
+            "cmd did not expand Japanese output.");
+        read = await mcp.CallAsync("saruterm_read", new { id, lines = 80 });
+        Check(read.Contains("SHARED_日本語"), "MCP screen diverged from the visible terminal.");
+        string color = await first.Browser.ExecuteScriptAsync("""
+            (() => {
+              const buffer = term.buffer.active;
+              for (let i = 0; i < buffer.length; i++) {
+                const line = buffer.getLine(i);
+                if (line.translateToString(true).startsWith('SHARED_日本語')) return line.getCell(0).getFgColor();
+              }
+            })()
+            """);
+        Check(color == "10", $"Expected bright green output, got color {color}.");
+        await UntilAsync(() => Task.FromResult(Frame(first) is { R: > 220, G: < 90, B: < 90, A: > 190 }),
+            "No bright red border.");
+        await UntilAsync(() => Task.FromResult(Frame(first).A is > 0 and < 130), "Border did not pulse.");
+        Check(Frame(second).A == 0, "Untargeted window flashed.");
+        await CheckSearchAndZoomAsync(first);
+        await UntilAsync(() => Task.FromResult(Frame(first).A == 0), "Border did not stop.");
+
+        await ChooseSharingAsync(first, "読み書き", "オフ");
+        Check(first.SharedId == null, "Failed to stop sharing.");
+        await mcp.CallAsync("saruterm_read", new { id }, error: true);
+        read = await mcp.CallAsync("saruterm_read", new { id = otherId });
+        Check(!read.Contains("SHARED_") && read.TrimEnd().EndsWith('>'), "Shell state leaked to second window.");
+        await ChooseSharingAsync(second, "読み取りのみ", "オフ");
+    }
+
+    private static async Task<ContextMenu> OpenMenuAsync(Button button)
+    {
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Dispatcher.Yield(DispatcherPriority.ContextIdle);
+        var menu = button.ContextMenu ?? throw new Exception("No menu attached.");
+        Check(menu.IsOpen && menu.IsVisible && menu.Style != null,
+            $"Menu {button.Name}: open={menu.IsOpen}, visible={menu.IsVisible}, styled={menu.Style != null}.");
+        Check(menu.Items.OfType<MenuItem>().All(i => i.IsVisible && i.ActualWidth > 0 && i.Style != null),
+            "Invisible or unstyled menu item.");
+        return menu;
+    }
+
+    private static MenuItem FindItem(ContextMenu menu, string prefix) =>
+        menu.Items.OfType<MenuItem>().Single(i => i.Header is string label && label.StartsWith(prefix));
+
+    private static async Task CloseMenuAsync(ContextMenu menu)
+    {
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        menu.Closed += (_, _) => closed.TrySetResult();
+        menu.IsOpen = false;
+        await closed.Task.WaitAsync(TimeSpan.FromSeconds(3));
+    }
+
+    private static async Task ChooseSharingAsync(MainWindow window, string current, string next)
+    {
+        var menu = await OpenMenuAsync(window.SharingButton);
+        Check(FindItem(menu, current).IsChecked, "Wrong checked MCP permission.");
+        var item = FindItem(menu, next);
+        Check(item.IsEnabled, "MCP permission unavailable.");
+        await CloseMenuAsync(menu);
+        item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+    }
+
+    private static async Task CheckMenusAsync(MainWindow window)
+    {
+        var profiles = await OpenMenuAsync((Button)((StackPanel)window.ProfileLabel.Parent).Parent);
+        Check(FindItem(profiles, window.ProfileLabel.Text).IsChecked, "Wrong shell selected.");
+        await CloseMenuAsync(profiles);
+
+        var help = await OpenMenuAsync(window.HelpButton);
+        Check(FindItem(help, "更新を確認").IsEnabled, "Missing update option.");
+        var about = FindItem(help, "使い方");
+        await CloseMenuAsync(help);
+        // ShowDialog runs a nested dispatcher. Inspect and cancel from inside it.
+        var inspect = window.Dispatcher.InvokeAsync(() =>
+        {
+            var dialog = window.OwnedWindows.OfType<HelpWindow>().Single();
+            try
+            {
+                Check(dialog.IsVisible && dialog.Guide.IsVisible && !dialog.Updates.IsVisible, "Wrong help view.");
+                Check(dialog.VersionLabel.Text.StartsWith('v'), "Missing version.");
+                Check(dialog.Command.IsVisible && dialog.Command.IsReadOnly &&
+                    dialog.CopyButton.IsVisible && dialog.CopyButton.IsEnabled, "Missing registration controls.");
+                var path = Path.Combine(AppContext.BaseDirectory, "SaruTerm.Mcp.exe").Replace("'", "''");
+                Check(dialog.Command.Text == $"codex mcp add saruterm -- '{path}'", "Wrong registration command.");
+            }
+            finally { dialog.DialogResult = false; }
+        }, DispatcherPriority.ContextIdle);
+        about.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await inspect;
+        Check(window.IsVisible && window.OwnedWindows.Count == 0, "Help did not close cleanly.");
+    }
+
+    private static async Task CheckSearchAndZoomAsync(MainWindow window)
+    {
+        window.FindButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await UntilAsync(async () => await window.Browser.ExecuteScriptAsync(
+            "document.activeElement.id === 'query' && !document.getElementById('find').hidden") == "true",
+            "Search did not open.");
+        Check(await window.Browser.ExecuteScriptAsync("""
+            (() => {
+              const input = document.getElementById('query');
+              input.value = 'SHARED_日本語';
+              input.dispatchEvent(new Event('input'));
+              const hit = term.getSelection() === input.value;
+              document.getElementById('close').click();
+              return hit && document.getElementById('find').hidden && !term.hasSelection();
+            })()
+            """) == "true", "Search did not select Japanese text or close cleanly.");
+        Check(await window.Browser.ExecuteScriptAsync("""
+            (() => {
+              const key = k => term.textarea.dispatchEvent(new KeyboardEvent('keydown', {key:k, ctrlKey:true}));
+              const size = term.options.fontSize, cols = term.cols;
+              key('=');
+              const larger = term.options.fontSize > size && term.cols < cols;
+              key('0');
+              return larger && term.options.fontSize === size && term.cols === cols;
+            })()
+            """) == "true", "Font zoom or reset failed.");
+    }
+
+    private static Color Frame(MainWindow window) => ((SolidColorBrush)window.ActivityFrame.BorderBrush).Color;
+
+    private static async Task<string> ScreenAsync(MainWindow window) =>
+        JsonSerializer.Deserialize<string>(await window.Browser.ExecuteScriptAsync("readScreen(80)")) ?? "";
+
+    private static Task ReadyAsync(MainWindow window) => UntilAsync(async () =>
+    {
+        Check(string.IsNullOrEmpty(window.ErrorMessage.Text), window.ErrorMessage.Text);
+        return window.SharingButton.IsEnabled && (await ScreenAsync(window)).TrimEnd().EndsWith('>');
+    }, "Timed out waiting for terminal prompt.", 20);
+
+    private static async Task UntilAsync(Func<Task<bool>> test, string message, int seconds = 5)
+    {
+        var clock = Stopwatch.StartNew();
+        while (!await test().WaitAsync(TimeSpan.FromSeconds(seconds)))
+        {
+            Check(clock.Elapsed.TotalSeconds < seconds, message);
+            await Task.Delay(25);
+        }
+    }
+
+    private static void Check(bool success, string message)
+    {
+        if (!success) throw new Exception(message);
+    }
+
+    private sealed class Client : IAsyncDisposable
+    {
+        private readonly Process _server = Process.Start(new ProcessStartInfo(
+            Path.Combine(AppContext.BaseDirectory, "SaruTerm.Mcp.exe"))
+        {
+            UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardInput = true, RedirectStandardOutput = true,
+            StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8
+        })!;
+        private int _id;
+
+        public async Task InitializeAsync()
+        {
+            await RequestAsync("initialize", new
+            {
+                protocolVersion = "2025-11-25", capabilities = new { },
+                clientInfo = new { name = "WindowSmoke", version = "1" }
+            });
+            await _server.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","method":"notifications/initialized"}""");
+        }
+
+        public async Task<string> CallAsync(string name, object arguments, bool error = false)
+        {
+            var result = await RequestAsync("tools/call", new { name, arguments });
+            Check(result.GetProperty("isError").GetBoolean() == error, $"Unexpected MCP result for {name}: {result}");
+            return result.GetProperty("content")[0].GetProperty("text").GetString()!;
+        }
+
+        private async Task<JsonElement> RequestAsync(string method, object parameters)
+        {
+            var request = new { jsonrpc = "2.0", id = ++_id, method, @params = parameters };
+            await _server.StandardInput.WriteLineAsync(JsonSerializer.Serialize(request));
+            string? line = await _server.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(8));
+            var reply = JsonElement.Parse(line ?? throw new EndOfStreamException("MCP bridge exited."));
+            Check(reply.GetProperty("id").GetInt32() == _id, "MCP ID mismatch.");
+            return reply.GetProperty("result");
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            using (_server)
+            {
+                _server.StandardInput.Close();
+                await _server.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(8));
+            }
+        }
+    }
+}

@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Version>0.1.0</Version>
+    <ApplicationIcon>SaruTerm.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="WindowSmoke" />
+    <InternalsVisibleTo Include="UpdateSmoke" />
+    <EmbeddedResource Include="Updates/ApplyUpdate.ps1" LogicalName="SaruTerm.Updates.ApplyUpdate.ps1" />
+    <Resource Include="SaruTerm.ico" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" GeneratePathProperty="true" />
+    <Content Include="$(PkgMicrosoft_Web_WebView2)\LICENSE.txt" Link="WebView2-LICENSE.txt" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(PkgMicrosoft_Web_WebView2)\NOTICE.txt" Link="WebView2-NOTICE.txt" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Web\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="CheckTerminalAssets" BeforeTargets="BeforeBuild" Condition="!Exists('Web/vendor/xterm.js')">
+    <Error Text="Run scripts/Restore-Xterm.ps1 before building SaruTerm." />
+  </Target>
+</Project>

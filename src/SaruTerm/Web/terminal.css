@@ -1,0 +1,51 @@
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+  color: #eee;
+  color-scheme: dark;
+}
+
+#terminal { position: absolute; inset: 8px 0 1px 7px; }
+.xterm { height: 100%; }
+.xterm:focus, .xterm.focus { outline: none; }
+
+#find:not([hidden]) {
+  position: fixed;
+  display: flex;
+  gap: 3px;
+  right: 12px;
+  top: 8px;
+  z-index: 50;
+  align-items: center;
+  background: #272727;
+  border: 1px solid #454545;
+  border-radius: 8px;
+  padding: 7px;
+  box-shadow: 0 6px 16px #0009;
+}
+#query {
+  font: 14px "Segoe UI", "Yu Gothic UI", sans-serif;
+  padding: 4px 9px;
+  width: 194px;
+  background: #181818;
+  color: inherit;
+  border: 1px solid #505050;
+  border-bottom: 2px solid #888;
+  border-radius: 4px;
+  outline: none;
+}
+#query:focus { border-bottom-color: #76d8ff; }
+#query.miss { border-bottom-color: #ff7474; }
+button {
+  border: 0;
+  border-radius: 4px;
+  color: inherit;
+  background: transparent;
+  width: 30px;
+  height: 30px;
+  font: 13px "Segoe Fluent Icons", "Segoe MDL2 Assets";
+}
+button:hover { background: #444; }
+button:active { background: #505050; }
