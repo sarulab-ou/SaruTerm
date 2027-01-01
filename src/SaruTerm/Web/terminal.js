@@ -53,18 +53,41 @@ function readScreen(count) {
   return rows.join('\n');
 }
 
+// The session log may use the prompt and echo already rendered by the shell.
+// Skip alternate screens and concealed text (SGR 8). Never reconstruct keystrokes.
+function visibleLine() {
+  const buffer = term.buffer.active;
+  if (buffer.type !== 'normal') return null;
+  let row = buffer.baseY + buffer.cursorY;
+  if (row >= buffer.viewportY + term.rows) return null;
+  let text = '';
+  while (row >= buffer.viewportY && text.length < 8000) {
+    const line = buffer.getLine(row--);
+    if (!line) return null;
+    const columns = Math.min(term.cols, line.length);
+    for (let x = 0; x < columns; x++) {
+      if (line.getCell(x).isInvisible()) return null;
+    }
+    text = line.translateToString(true, 0, columns) + text;
+    if (!line.isWrapped) break;
+  }
+  return text.slice(-8000).replace(/^[\uDC00-\uDFFF]/, '');
+}
+
 function showFind() {
   const selected = term.getSelection();
   if (selected && !selected.includes('\n')) query.value = selected;
   find.hidden = false;
   query.focus();
   query.select();
+  post('action', { text: 'find' });
 }
 
 function closeFind() {
   find.hidden = true;
   term.clearSelection();
   term.focus();
+  post('action', { text: 'find.close' });
 }
 
 function navigate(backward, incremental = false) {
@@ -72,6 +95,7 @@ function navigate(backward, incremental = false) {
   if (!text) term.clearSelection();
   const success = !text || (backward ? search.findPrevious(text) : search.findNext(text, { incremental }));
   query.classList.toggle('miss', !success);
+  if (!incremental && text) post('action', { text: backward ? 'find.previous' : 'find.next' });
 }
 
 query.oninput = () => navigate(false, true);
@@ -90,9 +114,20 @@ function copy() {
   term.clearSelection();
 }
 
+function selectAll() {
+  term.selectAll();
+  post('action', { text: 'selectAll' });
+}
+
+function clearScrollback() {
+  term.clear();
+  post('action', { text: 'clear' });
+}
+
 function zoom(delta) {
   term.options.fontSize = delta === 0 ? 16 : Math.min(40, Math.max(9, term.options.fontSize + delta));
   fit.fit();
+  post('action', { text: delta === 0 ? 'zoomReset' : delta > 0 ? 'zoomIn' : 'zoomOut' });
 }
 
 // Deliver menu access keys to the native window even when WebView2 has focus.
@@ -116,11 +151,11 @@ term.attachCustomKeyEventHandler(event => {
   else if (!event.ctrlKey) return true;
   else if ((key === 'c' && (event.shiftKey || term.hasSelection())) || key === 'insert') copy();
   else if (key === 'v') post('paste');
-  else if (event.shiftKey && key === 'a') term.selectAll();
+  else if (event.shiftKey && key === 'a') selectAll();
   else if (event.shiftKey && key === 'f') showFind();
   else if (event.shiftKey && key === 'n') post('new');
   else if (event.shiftKey && key === 'm') post('unshare');
-  else if (event.shiftKey && key === 'k') term.clear();
+  else if (event.shiftKey && key === 'k') clearScrollback();
   else if (key === '+' || key === '=' || key === ';') zoom(1);
   else if (key === '-') zoom(-1);
   else if (key === '0') zoom(0);
@@ -152,15 +187,18 @@ host.addEventListener('message', ({data}) => {
     case 'focus': term.focus(); break;
     case 'paste': term.focus(); term.paste(data.text); break;
     case 'copy': copy(); break;
-    case 'selectAll': term.selectAll(); break;
-    case 'clear': term.clear(); break;
+    case 'selectAll': selectAll(); break;
+    case 'clear': clearScrollback(); break;
     case 'find': showFind(); break;
     case 'zoomIn': zoom(1); break;
     case 'zoomOut': zoom(-1); break;
     case 'zoomReset': zoom(0); break;
   }
 });
-term.onData(text => post('input', { text }));
+term.onData(text => {
+  const line = /[\r\n]/.test(text) ? visibleLine() : null;
+  post('input', line === null ? { text } : { text, line });
+});
 term.onTitleChange(text => post('title', { text }));
 term.onSelectionChange(() => post('selection', { selected: term.hasSelection() }));
 fit.fit();

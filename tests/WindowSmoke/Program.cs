@@ -15,6 +15,8 @@ internal static class Program
     {
         // Keep the test host independent of any running, installed SaruTerm.
         Environment.SetEnvironmentVariable("WEBVIEW2_USER_DATA_FOLDER", Path.Combine(AppContext.BaseDirectory, "WebView2"));
+        var logs = Directory.CreateTempSubdirectory("SaruTerm-logs-");
+        Environment.SetEnvironmentVariable("SARUTERM_LOG_ROOT", logs.FullName);
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.Startup += async (_, _) =>
         {
@@ -25,15 +27,18 @@ internal static class Program
                     await CheckWslAsync(distribution);
                 else
                 {
+                    SessionLogChecks.Run(logs.FullName);
                     await ExerciseAsync();
-                    Console.WriteLine("Window OK: menus, help, search, zoom, stdio MCP, two shells, permissions, Japanese I/O, color and red pulse.");
+                    await CheckLogFailureAsync(logs.FullName);
+                    Console.WriteLine("Window OK: session logs, menus, ID copy, help, search, zoom, stdio MCP, two shells, permissions, Japanese I/O, color and red pulse.");
                 }
                 code = 0;
             }
             catch (Exception ex) { Console.Error.WriteLine(ex); }
             finally { app.Shutdown(code); }
         };
-        return app.Run();
+        try { return app.Run(); }
+        finally { logs.Delete(recursive: true); }
     }
 
     private static async Task CheckWslAsync(string distribution)
@@ -89,18 +94,36 @@ internal static class Program
         }, "The selected WSL distribution did not echo the expected marker.", 20);
         Check((await client.CallAsync("saruterm_read", new { id })).Contains(marker + "0"),
             directory == null ? "WSL did not start in HOME." : "WSL did not honor -d.");
+        if (directory == null)
+        {
+            // read -s consumes both samples without printing them. No real credentials are used.
+            await client.CallAsync("saruterm_send", new
+            {
+                id, text = " printf 'prompt-%s' first; read -rs a; printf 'prompt-%s' second; read -rs b; unset a b; printf 'prompt-%s' done", enter = true
+            });
+            await UntilAsync(async () => (await ScreenAsync(window)).Contains("prompt-first"), "First hidden prompt missing.");
+            await window.Browser.ExecuteScriptAsync(@"term.input('SYNTHETIC_LOCAL_SECRET\r', true)");
+            await UntilAsync(async () => (await ScreenAsync(window)).Contains("prompt-second"), "Second hidden prompt missing.");
+            await client.CallAsync("saruterm_send", new { id, text = "SYNTHETIC_MCP_SECRET", enter = true });
+            await UntilAsync(async () => (await ScreenAsync(window)).Contains("prompt-done"), "Hidden input failed.");
+        }
         await ChooseSharingAsync(window, window.SharingControl, window.SharingOff);
         window.Close();
+        string log = File.ReadAllText(window.LogPath!);
+        Check(log.Contains("日本語") && !log.Contains("SYNTHETIC_"), "Missing WSL output or captured non-echoed input.");
     }
 
     private static async Task ExerciseAsync()
     {
         var cmd = ShellProfile.All.Single(p => p.Key == "cmd");
+        // Check the actual text passed to the clipboard without changing the user's clipboard.
+        var copies = new List<string>();
         MainWindow Open(double offset)
         {
             var window = new MainWindow(cmd, Environment.CurrentDirectory)
             {
-                ShowActivated = false, Width = 820, Height = 415, Left = offset, Top = offset
+                ShowActivated = false, Width = 820, Height = 415, Left = offset, Top = offset,
+                SetClipboardText = copies.Add
             };
             window.Show();
             return window;
@@ -111,6 +134,7 @@ internal static class Program
         var second = Open(30);
         await Task.WhenAll(ReadyAsync(first), ReadyAsync(second));
         Check(first.SharedId == null && second.SharedId == null, "A new terminal was shared by default.");
+        Check(!first.CopyIdButton.IsVisible && !first.CopyIdMenu.IsEnabled, "ID copy available before sharing.");
         Check(Frame(first).A == 0 && Frame(second).A == 0, "Unexpected initial pulse.");
         await CheckMenusAsync(first);
 
@@ -130,12 +154,26 @@ internal static class Program
         await ChooseSharingAsync(second, second.SharingOff, second.SharingRead);
         var otherId = second.SharedId ?? throw new Exception("Missing second ID.");
         Check(first.SharedId == id && id != otherId, "Unexpected window IDs.");
+        second.Width = second.MinWidth;
+        await Dispatcher.Yield(DispatcherPriority.ContextIdle);
+        Check(second.ShareId.ActualWidth >= 50 && second.CopyIdButton.ActualWidth > second.ShareId.ActualWidth &&
+              second.CopyIdButton.TranslatePoint(new Point(), second.MainMenu).X >= second.MainMenu.ActualWidth,
+              "ID copy button clipped or overlapping menus at minimum width.");
+        first.CopyIdButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        second.CopyIdButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(first.ShareId.Text == "コピー済み" && second.ShareId.Text == "コピー済み", "Missing ID copy feedback.");
+        await ClickMenuAsync(first.ToolsMenu, first.CopyIdMenu);
+        Check(copies.SequenceEqual([id, otherId, id]) && id.Length == 32 && otherId.Length == 32,
+              "ID copy did not use the full ID of the requested window.");
+        await UntilAsync(() => Task.FromResult(first.ShareId.Text == id[..8] && second.ShareId.Text == otherId[..8]),
+            "Copy feedback did not revert to the window IDs.");
 
         // Write through the same xterm event that receives local input. MCP then uses
         // the resulting shell state. The expanded value cannot come from command echo.
-        await first.Browser.ExecuteScriptAsync(@"term.input('set SARUTERM_SMOKE=日本語\r', true)");
+        await first.Browser.ExecuteScriptAsync(@"term.input('set SARUTERM_SMOKE=日本語', true)");
         await UntilAsync(async () => (await ScreenAsync(first)).Replace("\n", "").Contains("SARUTERM_SMOKE=日本語"),
             "Local input did not reach cmd.");
+        await first.Browser.ExecuteScriptAsync(@"term.input('\r', true)");
         await mcp.CallAsync("saruterm_send", new { id, text = "color 0a & echo SHARED_%SARUTERM_SMOKE%" });
         await UntilAsync(async () => (await ScreenAsync(first)).Replace("\n", "").Contains("SHARED_%SARUTERM_SMOKE%"),
             "MCP typing did not reach the terminal.");
@@ -161,12 +199,78 @@ internal static class Program
         await CheckSearchAndZoomAsync(first);
         await UntilAsync(() => Task.FromResult(Frame(first).A == 0), "Border did not stop.");
 
+        first.CopyIdButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await ChooseSharingAsync(first, first.SharingControl, first.SharingOff);
         Check(first.SharedId == null, "Failed to stop sharing.");
+        first.CopyIdButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(copies.Count == 4 && first.ShareId.Text == "", "Stale ID after stopping sharing.");
+        await ChooseSharingAsync(first, first.SharingOff, first.SharingRead);
+        first.CopyIdButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(copies.Count == 5 && copies[^1] == first.SharedId && copies[^1] != id, "Copied stale ID after re-sharing.");
+        await ChooseSharingAsync(first, first.SharingRead, first.SharingOff);
         await mcp.CallAsync("saruterm_read", new { id }, error: true);
         read = await mcp.CallAsync("saruterm_read", new { id = otherId });
         Check(!read.Contains("SHARED_") && read.TrimEnd().EndsWith('>'), "Shell state leaked to second window.");
         await ChooseSharingAsync(second, second.SharingRead, second.SharingOff);
+        await CheckLogsAsync(first, second, id);
+    }
+
+    private static async Task CheckLogsAsync(MainWindow first, MainWindow second, string id)
+    {
+        Check(first.LogPath != null && second.LogPath != null && first.LogPath != second.LogPath, "Expected independent logs.");
+        using (var live = new FileStream(first.LogPath!, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            Check(live.Length > 0, "Log unreadable while running.");
+        first.RecordLogMenu.IsChecked = false;
+        await ClickMenuAsync(first.FileMenu, first.RecordLogMenu);
+        Check(first.Title.Contains("ログ一時停止中") && first.OpenLogMenu.IsEnabled, "Missing pause state.");
+        await first.Browser.ExecuteScriptAsync(@"term.input('echo LOG_PAUSED\r', true)");
+        await UntilAsync(async () => (await ScreenAsync(first)).Split("LOG_PAUSED").Length >= 3, "Test command failed.");
+        first.RecordLogMenu.IsChecked = true;
+        await ClickMenuAsync(first.FileMenu, first.RecordLogMenu);
+        Check(!first.Title.Contains("ログ一時停止中"), "Logging did not resume.");
+        await first.Browser.ExecuteScriptAsync(@"term.input('exit\r', true)");
+        await UntilAsync(() => Task.FromResult(!first.ToolsMenu.IsEnabled), "Shell did not exit.");
+        first.Close();
+        second.Close();
+        var entries = File.ReadLines(first.LogPath!).Select(line => JsonElement.Parse(line)).ToArray();
+        IEnumerable<JsonElement> Events(string kind) => entries.Where(e => e.GetProperty("event").GetString() == kind)
+            .Select(e => e.GetProperty("data"));
+        Check(entries.First().GetProperty("event").GetString() == "session.start" &&
+            entries.Last().GetProperty("event").GetString() == "session.close" &&
+            Events("shell.exit").Single().GetProperty("code").GetInt32() == 0, "Missing log boundaries.");
+        bool Mcp(string tool, bool ok) => Events("mcp").Any(m => m.GetProperty("id").GetString() == id &&
+            m.GetProperty("tool").GetString() == tool && m.GetProperty("ok").GetBoolean() == ok);
+        Check(Mcp("saruterm_list", true) && Mcp("saruterm_read", true) && Mcp("saruterm_send", false) &&
+            Mcp("saruterm_send", true) && Mcp("saruterm_key", true), "MCP audit events missing.");
+        Check(Events("input").Any(e => e.GetProperty("line").GetString()?.Contains("SARUTERM_SMOKE=日本語") == true)
+            && Events("ui").Any(e => e.GetProperty("action").GetString() == "find"), "Missing local command or search action.");
+        var output = string.Concat(Events("output").Select(e => e.GetProperty("text").GetString()));
+        Check(output.Contains("SHARED_日本語") && !File.ReadAllText(second.LogPath!).Contains("SHARED_"), "Window logs mixed.");
+        Check(Events("recording.pause").Count() == 1 && Events("recording.resume").Count() == 1, "Missing pause markers.");
+        Check(!File.ReadAllText(first.LogPath!).Contains("DENIED"), "Rejected MCP input was logged.");
+        Check(!File.ReadAllText(first.LogPath!).Contains("LOG_PAUSED"), "Paused output was logged.");
+    }
+
+    private static async Task CheckLogFailureAsync(string root)
+    {
+        string blocked = Path.Combine(root, "blocked");
+        File.WriteAllText(blocked, "Existing file");
+        Environment.SetEnvironmentVariable("SARUTERM_LOG_ROOT", blocked);
+        try
+        {
+            var cmd = ShellProfile.All.Single(p => p.Key == "cmd");
+            var window = new MainWindow(cmd, null) { ShowActivated = false };
+            window.Show();
+            await ReadyAsync(window);
+            await UntilAsync(() => Task.FromResult(window.LogNotice.IsVisible), "Missing log failure notification.");
+            Check(!window.RecordLogMenu.IsEnabled && !window.RecordLogMenu.IsChecked && window.LogPath == null,
+                "Recording appeared active after log failure.");
+            await window.Browser.ExecuteScriptAsync(@"term.input('echo STILL_%OS%\r', true)");
+            await UntilAsync(async () => (await ScreenAsync(window)).Contains("STILL_Windows_NT"),
+                "Shell failed after logging error.");
+            window.Close();
+        }
+        finally { Environment.SetEnvironmentVariable("SARUTERM_LOG_ROOT", root); }
     }
 
     private static async Task OpenMenuAsync(MenuItem menu)
@@ -194,9 +298,9 @@ internal static class Program
         MenuItem[] modes = [window.SharingOff, window.SharingRead, window.SharingControl];
         Check(modes.Single(m => m.IsChecked) == next, "Wrong checked MCP permission.");
         bool shared = next != window.SharingOff;
-        Check(window.ShareLabel.IsVisible == shared && window.CopyIdMenu.IsEnabled == shared,
+        Check(window.CopyIdButton.IsVisible == shared && window.CopyIdMenu.IsEnabled == shared,
             "MCP menu and sharing indicator disagree.");
-        if (shared) Check(window.ShareLabel.Text.Contains(window.SharedId![..8]), "Missing short window ID.");
+        if (shared) Check(window.ShareId.Text == window.SharedId![..8], "Missing short window ID.");
     }
 
     private static async Task CheckMenusAsync(MainWindow window)

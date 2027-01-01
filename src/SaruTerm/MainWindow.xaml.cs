@@ -17,21 +17,32 @@ public partial class MainWindow : Window
     private static readonly string Page = $"https://saruterm.invalid/index.html?build={Environment.OSVersion.Version.Build}";
     private readonly ShellProfile _profile;
     private readonly string? _directory;
+    private readonly SessionLog _log;
+    private bool _recording = true;
+    private string? _titleDetail;
     private readonly CancellationTokenSource _closing = new();
     private readonly Channel<string> _output = Channel.CreateBounded<string>(64);
     private readonly DispatcherTimer _pulseTimer = new() { Interval = TimeSpan.FromMilliseconds(1650) };
+    private readonly DispatcherTimer _copyTimer = new() { Interval = TimeSpan.FromMilliseconds(1500) };
     private readonly SolidColorBrush _outline = new(Colors.Transparent);
     private ConPtySession? _session;
     private WindowShare? _share;
     private TaskCompletionSource? _rendered;
     private bool _started;
     private bool _finished;
+    internal Action<string> SetClipboardText { get; init; } = Clipboard.SetText;
 
     internal MainWindow(ShellProfile profile, string? directory)
     {
         InitializeComponent();
         _profile = profile;
         _directory = directory;
+        _log = new SessionLog(Environment.GetEnvironmentVariable("SARUTERM_LOG_ROOT"), LogFailed);
+        Record("session.start", new
+        {
+            shell = profile.Label, profile = profile.Key,
+            directory = directory ?? (profile.Key == "wsl" ? "~" : ShellProfile.DefaultDirectory)
+        });
         SetWindowTitle();
         foreach (var shell in ShellProfile.All.Where(p => File.Exists(p.Executable)))
         {
@@ -40,6 +51,7 @@ public partial class MainWindow : Window
             ProfilesMenu.Items.Add(item);
         }
         ActivityFrame.BorderBrush = _outline;
+        _copyTimer.Tick += (_, _) => ResetIdFeedback();
         _pulseTimer.Tick += (_, _) =>
         {
             _pulseTimer.Stop();
@@ -106,21 +118,44 @@ public partial class MainWindow : Window
                 break;
             case "error": Fail(Text()); break;
             case "rendered": _rendered?.TrySetResult(); break;
-            case "resize": _session?.Resize(Size("cols"), Size("rows")); break;
-            case "input":
-                if (_finished && Text() == "\r") Close();
-                else _session?.Write(Text());
+            case "resize":
+                int cols = Size("cols"), rows = Size("rows");
+                Record("resize", new { cols, rows });
+                _session?.Resize(cols, rows);
                 break;
+            case "input":
+                string input = Text();
+                if (_finished && input == "\r") Close();
+                else if (!_finished && _session != null)
+                {
+                    // ConPTY doesn't reliably expose remote password prompts. Never log raw input.
+                    Record("input", new
+                    {
+                        key = InputKind(input),
+                        line = msg.TryGetProperty("line", out var line) ? line.GetString() : null
+                    });
+                    _session.Write(input);
+                }
+                break;
+            case "action": Record("ui", new { action = Text() }); break;
             case "title": SetWindowTitle(Text()); break;
             case "selection": CopyMenu.IsEnabled = msg.GetProperty("selected").GetBoolean(); break;
             case "menu": OpenMenu(Text()); break;
             case "new": LaunchWindow(_profile); break;
             case "help": Dispatcher.InvokeAsync(() => ShowHelp(false)); break;
             case "unshare": SetSharing(ShareMode.Off); break;
-            case "copy": CopyText(Text()); break;
+            case "copy": Record("ui", new { action = "copy", ok = CopyText(Text()) }); break;
             case "paste": Dispatcher.InvokeAsync(Paste); break;
         }
     }
+
+    private static string InputKind(string input) => input switch
+    {
+        "\r" or "\n" or "\r\n" => "enter", "\x03" => "ctrl+c", "\x04" => "ctrl+d",
+        "\t" => "tab", "\x1b" => "escape", "\x7f" or "\b" => "backspace",
+        "\x1b[A" => "up", "\x1b[B" => "down", "\x1b[C" => "right", "\x1b[D" => "left",
+        _ => "data"
+    };
 
     private void StartShell(int columns, int rows)
     {
@@ -130,9 +165,11 @@ public partial class MainWindow : Window
                 _directory ?? ShellProfile.DefaultDirectory, columns, rows,
                 QueueOutput, code =>
                 {
+                    Record("shell.exit", new { code });
                     QueueOutput($"\r\n\x1b[90m[プロセスはコード {code} で終了しました。Enter で閉じます]\x1b[0m\r\n");
                     _output.Writer.TryComplete();
                 });
+            Record("shell.start", new { pid = _session.ProcessId, cols = columns, rows });
             EditMenu.IsEnabled = ViewMenu.IsEnabled = ToolsMenu.IsEnabled = true;
             Browser.Focus();
             Post(new { type = "focus" });
@@ -148,6 +185,8 @@ public partial class MainWindow : Window
     // producer cannot fill the WebView message queue ahead of keyboard input.
     private void QueueOutput(string text)
     {
+        if (_closing.IsCancellationRequested) return;
+        Record("output", new { text });
         try { _output.Writer.WriteAsync(text, _closing.Token).AsTask().GetAwaiter().GetResult(); }
         catch (OperationCanceledException) { }
     }
@@ -185,6 +224,7 @@ public partial class MainWindow : Window
                 MessageBox.Show(this, "改行または制御シーケンスを含むテキストです。コマンドが実行される可能性があります。貼り付けますか？",
                     "SaruTerm", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
                 return;
+            Record("ui", new { action = "paste" });
             Post(new { type = "paste", text });
         }
         catch (System.Runtime.InteropServices.COMException) { System.Media.SystemSounds.Beep.Play(); }
@@ -193,6 +233,7 @@ public partial class MainWindow : Window
     private void Fail(string message)
     {
         if (_closing.IsCancellationRequested) return;
+        Record("error", new { message });
         _closing.Cancel();
         SetSharing(ShareMode.Off);
         ToolsMenu.IsEnabled = EditMenu.IsEnabled = ViewMenu.IsEnabled = false;
@@ -204,15 +245,74 @@ public partial class MainWindow : Window
     private void OnClosed(object? sender, EventArgs e)
     {
         _closing.Cancel();
-        _share?.Dispose();
+        SetSharing(ShareMode.Off);
         _pulseTimer.Stop();
+        _copyTimer.Stop();
         _session?.Dispose();
+        lock (_log)
+        {
+            _log.Record("session.close", new { recording = _recording });
+            _recording = false;
+        }
+        _log.Dispose();
         Browser.Dispose();
+    }
+
+    internal string? LogPath => _log.FilePath;
+
+    private void Record(string kind, object data)
+    {
+        // ConPTY output and exit events arrive on background threads. Keep each event
+        // on the correct side of the pause, resume and close markers.
+        lock (_log)
+        {
+            if (_recording) _log.Record(kind, data);
+        }
+    }
+
+    private void LogFailed(Exception error)
+    {
+        Dispatcher.InvokeAsync(() =>
+        {
+            lock (_log) _recording = false;
+            RecordLogMenu.IsEnabled = RecordLogMenu.IsChecked = false;
+            SetWindowTitle(_titleDetail);
+            LogNotice.Text = $"操作ログの保存を停止しました。{error.Message}";
+            LogNotice.Visibility = Visibility.Visible;
+        });
+    }
+
+    private void ToggleLog(object sender, RoutedEventArgs e)
+    {
+        lock (_log)
+        {
+            _recording = RecordLogMenu.IsChecked;
+            _log.Record(_recording ? "recording.resume" : "recording.pause", new { });
+        }
+        // Resizing the terminal on resume makes ConPTY replay text from the paused session.
+        SetWindowTitle(_titleDetail);
+        Browser.Focus();
+    }
+
+    private void RefreshLogMenu(object sender, RoutedEventArgs e)
+    {
+        OpenLogMenu.IsEnabled = LogPath != null;
+        OpenLogMenu.ToolTip = LogPath;
+    }
+
+    private void OpenLog(object sender, RoutedEventArgs e)
+    {
+        if (LogPath is not string path) return;
+        Record("ui", new { action = "openLog" });
+        try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose(); }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "操作ログを開けません", MessageBoxButton.OK, MessageBoxImage.Error); }
     }
 
     private void SetWindowTitle(string? detail = null)
     {
+        _titleDetail = detail;
         string title = $"SaruTerm - {_profile.Label}";
+        if (!_recording) title += RecordLogMenu.IsEnabled ? " [ログ一時停止中]" : " [ログ保存エラー]";
         if (!string.IsNullOrWhiteSpace(detail) && detail != _profile.Label &&
             !detail.Equals(_profile.Executable, StringComparison.OrdinalIgnoreCase))
             title += " - " + detail[..Math.Min(detail.Length, 140)];
@@ -244,22 +344,38 @@ public partial class MainWindow : Window
         Paste();
     }
 
-    private static void CopyText(string text)
+    private bool CopyText(string text)
     {
-        try { Clipboard.SetText(text); }
-        catch (System.Runtime.InteropServices.COMException) { System.Media.SystemSounds.Beep.Play(); }
+        try { SetClipboardText(text); return true; }
+        catch (System.Runtime.InteropServices.COMException) { System.Media.SystemSounds.Beep.Play(); return false; }
     }
 
     private void CopyWindowId(object sender, RoutedEventArgs e)
     {
-        if (_share != null) CopyText(_share.Id);
+        if (_share == null) return;
+        _copyTimer.Stop();
+        bool ok = CopyText(_share.Id);
+        Record("ui", new { action = "copyWindowId", id = _share.Id, ok });
+        ShareId.Text = ok ? "コピー済み" : "コピー失敗";
+        _copyTimer.Start();
         Browser.Focus();
+    }
+
+    private void ResetIdFeedback()
+    {
+        _copyTimer.Stop();
+        ShareId.Text = _share?.ShortId ?? "";
     }
 
     private void ShowHelp(bool check)
     {
+        Record("ui", new { action = check ? "checkUpdates" : "help" });
         var dialog = new HelpWindow(_profile, _directory, check) { Owner = this };
-        if (dialog.ShowDialog() == true) Close();
+        if (dialog.ShowDialog() == true)
+        {
+            Record("ui", new { action = "updateRestart" });
+            Close();
+        }
         else Browser.Focus();
     }
 
@@ -279,9 +395,9 @@ public partial class MainWindow : Window
     {
         if (mode == ShareMode.Off)
         {
+            if (_share != null) Record("sharing", new { id = _share.Id, mode = "off" });
             _share?.Dispose();
             _share = null;
-            ShareLabel.Visibility = Visibility.Collapsed;
         }
         else if (!_finished && !_closing.IsCancellationRequested && _session != null)
         {
@@ -292,7 +408,7 @@ public partial class MainWindow : Window
                 {
                     SetSharing(ShareMode.Off);
                     MessageBox.Show(this, error.Message, "MCP 共有を停止しました", MessageBoxButton.OK, MessageBoxImage.Error);
-                });
+                }, Record);
                 _ = _share.ListenAsync();
             }
         }
@@ -300,12 +416,14 @@ public partial class MainWindow : Window
         SharingRead.IsChecked = _share?.Mode == ShareMode.Read;
         SharingControl.IsChecked = _share?.Mode == ShareMode.Control;
         CopyIdMenu.IsEnabled = _share != null;
+        CopyIdButton.Visibility = _share == null ? Visibility.Collapsed : Visibility.Visible;
+        ResetIdFeedback();
         if (_share != null)
         {
             var readOnly = _share.Mode == ShareMode.Read;
-            ShareLabel.Foreground = readOnly ? Brushes.SteelBlue : Brushes.DarkGreen;
-            ShareLabel.Text = $"MCP {(readOnly ? "読み取り" : "読み書き")}   {_share.ShortId}";
-            ShareLabel.Visibility = Visibility.Visible;
+            Record("sharing", new { id = _share.Id, mode = readOnly ? "read" : "control" });
+            CopyIdButton.Foreground = readOnly ? Brushes.DarkSlateBlue : Brushes.DarkGreen;
+            ShareLabel.Text = readOnly ? "MCP 読み取り" : "MCP 読み書き";
         }
     }
 
@@ -331,6 +449,7 @@ public partial class MainWindow : Window
 
     private void LaunchWindow(ShellProfile profile)
     {
+        Record("ui", new { action = "newWindow", shell = profile.Label });
         try { Process.Start(profile.NewWindowStartInfo(_directory))?.Dispose(); }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "SaruTerm", MessageBoxButton.OK, MessageBoxImage.Error); }
     }

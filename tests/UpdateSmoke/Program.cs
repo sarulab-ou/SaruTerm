@@ -81,6 +81,7 @@ internal static class Smoke
         using var worker = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "--worker")
             { UseShellExecute = false, CreateNoWindow = true })!;
         var start = UpdateLauncher.StartInfo(update, target, worker.Id, profile.Key, directory, showErrors: false);
+        start.Environment["SARUTERM_LOG_ROOT"] = Path.Combine(root, "logs");
         using var helper = Process.Start(start)!;
         await helper.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(90));
         Check(helper.ExitCode == 0, "Release replacement failed.");

@@ -16,6 +16,7 @@ internal sealed class WindowShare : IDisposable
     private readonly Action _pulse;
     private readonly string _shell;
     private readonly Action<Exception> _failed;
+    private readonly Action<string, object> _record;
     private readonly string _id = Guid.NewGuid().ToString("N");
     public string Id => _id;
 
@@ -23,7 +24,7 @@ internal sealed class WindowShare : IDisposable
     public ShareMode Mode { get; set; }
 
     public WindowShare(ShareMode mode, string shell, Func<int, Task<string>> read, Action<string> write,
-        Action pulse, Action<Exception> failed)
+        Action pulse, Action<Exception> failed, Action<string, object> record)
     {
         Mode = mode;
         _shell = shell;
@@ -31,6 +32,7 @@ internal sealed class WindowShare : IDisposable
         _write = write;
         _pulse = pulse;
         _failed = failed;
+        _record = record;
     }
 
     public void Dispose()
@@ -52,10 +54,7 @@ internal sealed class WindowShare : IDisposable
                 limit.CancelAfter(TimeSpan.FromSeconds(4));
                 try
                 {
-                    var request = await ReadRequestAsync(pipe, limit.Token);
-                    limit.Token.ThrowIfCancellationRequested();
-                    _pulse();
-                    var reply = await HandleAsync(request).WaitAsync(limit.Token);
+                    var reply = await ProcessRequestAsync(pipe, limit.Token);
                     var bytes = JsonSerializer.SerializeToUtf8Bytes(reply, JsonSerializerOptions.Web);
                     await pipe.WriteAsync(bytes, limit.Token);
                     await pipe.WriteAsync("\n"u8.ToArray(), limit.Token);
@@ -75,6 +74,33 @@ internal sealed class WindowShare : IDisposable
         finally { _stop.Dispose(); }
     }
 
+    private async Task<Reply> ProcessRequestAsync(Stream pipe, CancellationToken token)
+    {
+        var operation = new Operation();
+        bool ok = false;
+        try
+        {
+            var request = await ReadRequestAsync(pipe, token);
+            token.ThrowIfCancellationRequested();
+            _pulse();
+            var reply = await HandleAsync(request, operation).WaitAsync(token);
+            ok = !reply.IsError;
+            return reply;
+        }
+        finally
+        {
+            // Record acceptance before replying. A lost reply cannot undo queued input.
+            string tool = operation.Tool;
+            _record("mcp", operation switch
+            {
+                { Lines: int lines } => new { id = _id, tool, ok, lines },
+                { Count: int count } => new { id = _id, tool, ok, count, enter = operation.Enter },
+                { Key: string key } => new { id = _id, tool, ok, key },
+                _ => new { id = _id, tool, ok }
+            });
+        }
+    }
+
     private static async Task<JsonElement> ReadRequestAsync(Stream pipe, CancellationToken token)
     {
         // The longest allowed single line may be escaped as 16,384 JSON \uXXXX sequences.
@@ -92,13 +118,26 @@ internal sealed class WindowShare : IDisposable
     }
 
     private sealed record Reply(string Text, bool IsError = false);
+
+    // Only allowlisted names, key labels and validated counts cross into the log.
+    private sealed class Operation
+    {
+        public string Tool = "unknown";
+        public int? Lines;
+        public int? Count;
+        public bool Enter;
+        public string? Key;
+    }
+
     private static string? StringField(JsonElement obj, string name) =>
         obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(name, out var value)
         && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
-    private async Task<Reply> HandleAsync(JsonElement request)
+    private async Task<Reply> HandleAsync(JsonElement request, Operation operation)
     {
         string? name = StringField(request, "name");
+        if (name is "saruterm_list" or "saruterm_read" or "saruterm_send" or "saruterm_key")
+            operation.Tool = name;
         if (Mode == ShareMode.Off) return new("Sharing disabled.", true);
         if (name == "saruterm_list")
             return new($"{_id}  {_shell}  {(Mode == ShareMode.Control ? "read/write" : "read only")}");
@@ -111,6 +150,7 @@ internal sealed class WindowShare : IDisposable
             if (args.TryGetProperty("lines", out var lines) &&
                 (lines.ValueKind != JsonValueKind.Number || !lines.TryGetInt32(out count) || count is < 1 or > 500))
                 return new("Invalid row count.", true);
+            operation.Lines = count;
             return new(await _read(count));
         }
         if (Mode != ShareMode.Control) return new("This window is read only.", true);
@@ -124,17 +164,21 @@ internal sealed class WindowShare : IDisposable
             input = StringField(args, "text");
             if (input == null || input.Length > 16384 || input.Any(char.IsControl) || (input.Length == 0 && !submit))
                 return new("Expected a single line of text.", true);
+            operation.Count = input.Length;
+            operation.Enter = submit;
             if (submit) input += "\r";
         }
         else if (name == "saruterm_key")
         {
-            input = StringField(args, "key") switch
+            string? key = StringField(args, "key");
+            input = key switch
             {
                 "enter" => "\r", "ctrl+c" => "\x03", "ctrl+d" => "\x04", "escape" => "\x1b", "tab" => "\t",
                 "up" => "\x1b[A", "down" => "\x1b[B", "right" => "\x1b[C", "left" => "\x1b[D",
                 "backspace" => "\x7f", _ => null
             };
             if (input == null) return new("Unsupported key.", true);
+            operation.Key = key;
         }
         else return new("Unknown tool.", true);
         _write(input);

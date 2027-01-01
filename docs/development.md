@@ -17,6 +17,8 @@ dotnet build SaruTerm.slnx -c Release
 
 `Test.ps1` は ConPTY、MCP、GUI、更新処理を検証します。GUI テストでは短時間ウィンドウを開きます。WSL を既定にしたユーザーは `./scripts/Test.ps1 -DefaultWsl Ubuntu-24.04-WSL1` のように追加検証できます。設定ファイルはテストで変更しません。
 
+GUI テスト中の操作ログは環境変数 `SARUTERM_LOG_ROOT` でテスト用の一時フォルダーに分離します。通常起動時の保存先は Windows のデスクトップにある `SaruTerm` フォルダーです。テストでは同時起動時の連番、書き込み失敗、終了時の書き出し、MCP 権限、一時停止を検証します。WSL の追加テストでは、エコーを無効にした入力がログに残らないことも確認します。
+
 ## Windows 向けの配布
 
 ```powershell
@@ -24,7 +26,7 @@ dotnet build SaruTerm.slnx -c Release
 ./scripts/Build-Installer.ps1
 ./scripts/Test-Installer.ps1
 ./scripts/Test-Codex.ps1
-./scripts/Test.ps1 -UpdateZip artifacts/release/SaruTerm-0.1.2-Update-x64.zip
+./scripts/Test.ps1 -UpdateZip artifacts/release/SaruTerm-0.1.3-Update-x64.zip
 ```
 
 - NSIS は Ubuntu のパッケージをハッシュ確認して `.tools` に展開します。システムへのインストールは行いません。

@@ -8,6 +8,7 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition/>
         </Grid.RowDefinitions>
         <Grid Background="#F6F7FA">
@@ -17,9 +18,13 @@
             </Grid.ColumnDefinitions>
             <Menu x:Name="MainMenu" IsMainMenu="True" Background="Transparent" Foreground="#121212"
                   Padding="10,2,0,2" FontFamily="Segoe UI, Yu Gothic UI" FontSize="12">
-                <MenuItem x:Name="FileMenu" Header="ファイル(_F)" Padding="8,4">
+                <MenuItem x:Name="FileMenu" Header="ファイル(_F)" Padding="8,4" SubmenuOpened="RefreshLogMenu">
                     <MenuItem Header="新しいウィンドウ(_N)" InputGestureText="Ctrl+Shift+N" Click="NewWindow"/>
                     <MenuItem x:Name="ProfilesMenu" Header="シェルを選んで開く(_S)"/>
+                    <Separator/>
+                    <MenuItem x:Name="RecordLogMenu" Header="操作ログを記録(_L)" IsCheckable="True" IsChecked="True"
+                              ToolTip="このウィンドウの端末出力と操作をデスクトップに保存します。" Click="ToggleLog"/>
+                    <MenuItem x:Name="OpenLogMenu" Header="このウィンドウのログを開く(_O)" Click="OpenLog"/>
                     <Separator/>
                     <MenuItem Header="閉じる(_X)" InputGestureText="Alt+F4" Click="CloseWindow"/>
                 </MenuItem>
@@ -61,15 +66,30 @@
                     <MenuItem x:Name="UpdateMenu" Header="更新を確認(_U)…" Click="ShowUpdates"/>
                 </MenuItem>
             </Menu>
-            <TextBlock x:Name="ShareLabel" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
-                       Margin="6,0,14,0" FontSize="12" TextTrimming="CharacterEllipsis" Visibility="Collapsed"
-                       ToolTip="「ツール」で権限を変更できます。Ctrl+Shift+M で共有を停止します。"/>
+            <Button x:Name="CopyIdButton" Grid.Column="1" HorizontalAlignment="Right" Visibility="Collapsed"
+                    Margin="0,2,6,2" Padding="4,0" FontSize="12" Background="Transparent" BorderBrush="Transparent"
+                    Cursor="Hand" Click="CopyWindowId" AutomationProperties.Name="ウィンドウ ID をコピー"
+                    ToolTip="このウィンドウの ID 全体（32 文字）をコピー&#x0a;「ツール」で権限を変更できます。Ctrl+Shift+M で共有を停止します。">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="ShareLabel" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="ShareId" Grid.Column="1" VerticalAlignment="Center" Margin="5,0"
+                               FontFamily="Consolas, Yu Gothic UI" MinWidth="56" TextAlignment="Center"/>
+                    <TextBlock Grid.Column="2" VerticalAlignment="Center" FontFamily="Segoe MDL2 Assets" Text="&#xE8C8;"/>
+                </Grid>
+            </Button>
         </Grid>
-        <Grid Grid.Row="1">
+        <TextBlock x:Name="LogNotice" Grid.Row="1" Visibility="Collapsed" Background="#FFF3CD"
+                   Foreground="#644200" Padding="10,4" TextWrapping="Wrap"/>
+        <Grid Grid.Row="2">
             <TextBlock x:Name="ErrorMessage" TextWrapping="Wrap" Margin="16" Foreground="#FF9B94"/>
             <wv:WebView2 x:Name="Browser" DefaultBackgroundColor="Black" Margin="4,0,4,4"/>
         </Grid>
-        <Border x:Name="ActivityFrame" Grid.RowSpan="2" BorderThickness="4" BorderBrush="Transparent"
+        <Border x:Name="ActivityFrame" Grid.RowSpan="3" BorderThickness="4" BorderBrush="Transparent"
                 IsHitTestVisible="False"/>
     </Grid>
 </Window>

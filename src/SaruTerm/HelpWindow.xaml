@@ -23,9 +23,13 @@
                     Ctrl+Shift+N<LineBreak/>Ctrl+Shift+C / Ctrl+Shift+V<LineBreak/>Ctrl+Shift+F<LineBreak/>Ctrl+Plus / Minus / 0<LineBreak/>Ctrl+Shift+M
                 </TextBlock>
             </Grid>
+            <TextBlock FontWeight="SemiBold" Margin="0,16,0,5">操作ログ</TextBlock>
+            <TextBlock TextWrapping="Wrap" LineHeight="21" Foreground="#343A40">
+                端末出力と操作をデスクトップの SaruTerm\年\月 に自動保存します。「ファイル」でログを開いたり、記録を一時停止したりできます。端末出力に含まれる秘密情報も平文で残ります。
+            </TextBlock>
             <TextBlock FontWeight="SemiBold" Margin="0,18,0,7">Codex との接続</TextBlock>
             <TextBlock TextWrapping="Wrap" LineHeight="22" Foreground="#343A40">
-                下のコマンドを PowerShell で一度実行し、Codex を再起動します。共有したいウィンドウの「ツール」メニューで MCP の共有権限を選びます。
+                下のコマンドを PowerShell で一度実行し、Codex を再起動します。「ツール」で MCP の共有権限を選び、メニューバー右端の ID をクリックすると、Codex に渡すウィンドウ ID 全体をコピーできます。
             </TextBlock>
             <TextBox x:Name="Command" Margin="0,10,0,8" TextWrapping="Wrap" IsReadOnly="True"
                      Padding="9" FontSize="13" FontFamily="Consolas" Background="White"/>
