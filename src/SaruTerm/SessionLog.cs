@@ -63,7 +63,7 @@ internal sealed class SessionLog : IDisposable
         for (int n = 0; ; n++)
         {
             var name = n == 0 ? stamp : $"{stamp}_{n:D2}";
-            var path = Path.Combine(folder, name + ".txt");
+            var path = Path.Combine(folder, name + ".jsonl");
             // Independent SaruTerm processes can open a window in the same second.
             try { return new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read); }
             catch (IOException ex) when ((ex.HResult & 0xffff) is 80 or 183) { }

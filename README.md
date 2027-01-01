@@ -33,9 +33,10 @@ printf '\033[92m成功\033[0m  \033[38;5;214m注意\033[0m  \033[38;2;95;195;255
 
 ## 操作ログ
 
-起動すると、MCP 共有の有無にかかわらず、ウィンドウごとに 1 ファイルを作成します。「ファイル」→「このウィンドウのログを開く」で作業中も確認できます。
+起動すると、MCP 共有の有無にかかわらず、ウィンドウごとに 1 ファイルを作成します。「ファイル」→「このウィンドウのログを開く」で作業中も確認できます。`.jsonl` に関連付けたアプリがない場合はメモ帳で開きます。
 
-- 保存先は Windows のデスクトップ直下の `SaruTerm\年\月\yyyyMMdd_HHmmss.txt` です。例は `SaruTerm\2027\01\20270101_154204.txt` です。
+- 保存先は Windows のデスクトップ直下の `SaruTerm\年\月\yyyyMMdd_HHmmss.jsonl` です。例は `SaruTerm\2027\01\20270101_154204.jsonl` です。
+- v0.1.3 の `.txt` ログも同じ JSON Lines 形式です。既存のファイル名は変更されません。
 - ファイル名には起動時の現地時刻を使います。同じ秒の 2 つ目以降は `_01`、`_02` と末尾に付けます。日付をまたいでも同じファイルに記録します。
 - 「ファイル」→「操作ログを記録」のチェックを外すと、そのウィンドウの記録を一時停止します。もう一度チェックすると記録を再開します。保存に失敗した場合は画面に通知し、端末の動作は継続します。
 
@@ -58,7 +59,7 @@ printf '\033[92m成功\033[0m  \033[38;5;214m注意\033[0m  \033[38;2;95;195;255
 PowerShell で特定のログから MCP 操作を時系列で抽出する例です。
 
 ```powershell
-$file = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'SaruTerm\2027\01\20270101_154204.txt'
+$file = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'SaruTerm\2027\01\20270101_154204.jsonl'
 Get-Content -LiteralPath $file -Encoding utf8 | ConvertFrom-Json |
     Where-Object event -eq 'mcp' | Select-Object time -ExpandProperty data
 ```

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -304,8 +305,26 @@ public partial class MainWindow : Window
     {
         if (LogPath is not string path) return;
         Record("ui", new { action = "openLog" });
-        try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose(); }
+        try { Process.Start(LogViewerStartInfo(path))?.Dispose(); }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "操作ログを開けません", MessageBoxButton.OK, MessageBoxImage.Error); }
+    }
+
+    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
+    private static extern int AssocQueryString(uint flags, uint query, string extension, string? verb,
+        IntPtr result, ref uint length);
+
+    internal static ProcessStartInfo LogViewerStartInfo(string path)
+    {
+        // Ignore the generic Open With chooser registered for unknown extensions.
+        const uint AssocFInitIgnoreUnknown = 0x400;
+        const uint AssocStrExecutable = 2;
+        uint length = 0;
+        int result = AssocQueryString(AssocFInitIgnoreUnknown, AssocStrExecutable, Path.GetExtension(path),
+            null, IntPtr.Zero, ref length);
+        if (result >= 0 && length > 1)
+            return new ProcessStartInfo(path) { UseShellExecute = true };
+
+        return new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "notepad.exe")) { ArgumentList = { path } };
     }
 
     private void SetWindowTitle(string? detail = null)

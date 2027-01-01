@@ -26,7 +26,7 @@ GUI テスト中の操作ログは環境変数 `SARUTERM_LOG_ROOT` でテスト�
 ./scripts/Build-Installer.ps1
 ./scripts/Test-Installer.ps1
 ./scripts/Test-Codex.ps1
-./scripts/Test.ps1 -UpdateZip artifacts/release/SaruTerm-0.1.3-Update-x64.zip
+./scripts/Test.ps1 -UpdateZip artifacts/release/SaruTerm-0.1.4-Update-x64.zip
 ```
 
 - NSIS は Ubuntu のパッケージをハッシュ確認して `.tools` に展開します。システムへのインストールは行いません。
