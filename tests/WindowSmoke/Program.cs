@@ -67,11 +67,13 @@ internal static class Program
             "Unexpected WSL home argument.");
         var window = new MainWindow(profile, directory) { ShowActivated = false };
         window.Show();
-        await UntilAsync(() => Task.FromResult(window.SharingButton.IsEnabled), "ConPTY did not start.", 15);
+        await UntilAsync(() => Task.FromResult(window.ToolsMenu.IsEnabled && window.SharingRead.IsEnabled),
+            "ConPTY did not start.", 15);
         Check(window.SharedId == null, "WSL was shared automatically.");
         await UntilAsync(async () => !string.IsNullOrWhiteSpace(await ScreenAsync(window)), "No WSL output.", 12);
-        if (!window.SharingButton.IsEnabled) throw new Exception("WSL exited: " + await ScreenAsync(window));
-        window.SetSharing(ShareMode.Control);
+        if (!window.ToolsMenu.IsEnabled || !window.SharingRead.IsEnabled)
+            throw new Exception("WSL exited: " + await ScreenAsync(window));
+        await ChooseSharingAsync(window, window.SharingOff, window.SharingControl);
         var id = window.SharedId ?? throw new Exception("No shared WSL ID.");
         // Print the comparison status, not the path. The typed command cannot match the expanded marker.
         await client.CallAsync("saruterm_send", new
@@ -87,7 +89,7 @@ internal static class Program
         }, "The selected WSL distribution did not echo the expected marker.", 20);
         Check((await client.CallAsync("saruterm_read", new { id })).Contains(marker + "0"),
             directory == null ? "WSL did not start in HOME." : "WSL did not honor -d.");
-        window.SetSharing(ShareMode.Off);
+        await ChooseSharingAsync(window, window.SharingControl, window.SharingOff);
         window.Close();
     }
 
@@ -114,7 +116,7 @@ internal static class Program
 
         await using var mcp = new Client();
         await mcp.InitializeAsync();
-        await ChooseSharingAsync(first, "オフ", "読み取りのみ");
+        await ChooseSharingAsync(first, first.SharingOff, first.SharingRead);
         var id = first.SharedId ?? throw new Exception("No shared ID.");
         var list = await mcp.CallAsync("saruterm_list", new { });
         Check(list.Contains(id), "Shared terminal missing from list.");
@@ -124,8 +126,8 @@ internal static class Program
         await mcp.CallAsync("saruterm_key", new { id, key = "enter" }, error: true);
         Check(!(await ScreenAsync(first)).Contains("DENIED"), "Read-only mode accepted input.");
 
-        await ChooseSharingAsync(first, "読み取りのみ", "読み書き");
-        await ChooseSharingAsync(second, "オフ", "読み取りのみ");
+        await ChooseSharingAsync(first, first.SharingRead, first.SharingControl);
+        await ChooseSharingAsync(second, second.SharingOff, second.SharingRead);
         var otherId = second.SharedId ?? throw new Exception("Missing second ID.");
         Check(first.SharedId == id && id != otherId, "Unexpected window IDs.");
 
@@ -159,57 +161,66 @@ internal static class Program
         await CheckSearchAndZoomAsync(first);
         await UntilAsync(() => Task.FromResult(Frame(first).A == 0), "Border did not stop.");
 
-        await ChooseSharingAsync(first, "読み書き", "オフ");
+        await ChooseSharingAsync(first, first.SharingControl, first.SharingOff);
         Check(first.SharedId == null, "Failed to stop sharing.");
         await mcp.CallAsync("saruterm_read", new { id }, error: true);
         read = await mcp.CallAsync("saruterm_read", new { id = otherId });
         Check(!read.Contains("SHARED_") && read.TrimEnd().EndsWith('>'), "Shell state leaked to second window.");
-        await ChooseSharingAsync(second, "読み取りのみ", "オフ");
+        await ChooseSharingAsync(second, second.SharingRead, second.SharingOff);
     }
 
-    private static async Task<ContextMenu> OpenMenuAsync(Button button)
+    private static async Task OpenMenuAsync(MenuItem menu)
     {
-        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(menu.IsVisible && menu.IsEnabled && menu.HasItems, $"Menu unavailable: {menu.Name}.");
+        menu.IsSubmenuOpen = true;
         await Dispatcher.Yield(DispatcherPriority.ContextIdle);
-        var menu = button.ContextMenu ?? throw new Exception("No menu attached.");
-        Check(menu.IsOpen && menu.IsVisible && menu.Style != null,
-            $"Menu {button.Name}: open={menu.IsOpen}, visible={menu.IsVisible}, styled={menu.Style != null}.");
-        Check(menu.Items.OfType<MenuItem>().All(i => i.IsVisible && i.ActualWidth > 0 && i.Style != null),
-            "Invisible or unstyled menu item.");
-        return menu;
+        Check(menu.IsSubmenuOpen && menu.Items.OfType<MenuItem>().Any(i => i.IsVisible && i.ActualWidth > 0),
+            $"No visible entries in {menu.Name}.");
     }
 
-    private static MenuItem FindItem(ContextMenu menu, string prefix) =>
-        menu.Items.OfType<MenuItem>().Single(i => i.Header is string label && label.StartsWith(prefix));
-
-    private static async Task CloseMenuAsync(ContextMenu menu)
+    private static async Task ClickMenuAsync(MenuItem menu, MenuItem item)
     {
-        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        menu.Closed += (_, _) => closed.TrySetResult();
-        menu.IsOpen = false;
-        await closed.Task.WaitAsync(TimeSpan.FromSeconds(3));
-    }
-
-    private static async Task ChooseSharingAsync(MainWindow window, string current, string next)
-    {
-        var menu = await OpenMenuAsync(window.SharingButton);
-        Check(FindItem(menu, current).IsChecked, "Wrong checked MCP permission.");
-        var item = FindItem(menu, next);
-        Check(item.IsEnabled, "MCP permission unavailable.");
-        await CloseMenuAsync(menu);
+        await OpenMenuAsync(menu);
+        Check(item.IsVisible && item.IsEnabled, $"Unavailable menu command: {item.Name}.");
+        menu.IsSubmenuOpen = false;
         item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await Dispatcher.Yield(DispatcherPriority.ContextIdle);
+    }
+
+    private static async Task ChooseSharingAsync(MainWindow window, MenuItem current, MenuItem next)
+    {
+        Check(current.IsChecked, $"Expected {current.Name} to be checked.");
+        await ClickMenuAsync(window.ToolsMenu, next);
+        MenuItem[] modes = [window.SharingOff, window.SharingRead, window.SharingControl];
+        Check(modes.Single(m => m.IsChecked) == next, "Wrong checked MCP permission.");
+        bool shared = next != window.SharingOff;
+        Check(window.ShareLabel.IsVisible == shared && window.CopyIdMenu.IsEnabled == shared,
+            "MCP menu and sharing indicator disagree.");
+        if (shared) Check(window.ShareLabel.Text.Contains(window.SharedId![..8]), "Missing short window ID.");
     }
 
     private static async Task CheckMenusAsync(MainWindow window)
     {
-        var profiles = await OpenMenuAsync((Button)((StackPanel)window.ProfileLabel.Parent).Parent);
-        Check(FindItem(profiles, window.ProfileLabel.Text).IsChecked, "Wrong shell selected.");
-        await CloseMenuAsync(profiles);
+        string[] headers = ["ファイル(_F)", "編集(_E)", "表示(_V)", "ツール(_T)", "ヘルプ(_H)"];
+        Check(window.MainMenu.IsVisible &&
+            window.MainMenu.Items.OfType<MenuItem>().Select(m => m.Header.ToString()).SequenceEqual(headers),
+            "Wrong menu bar order or access keys.");
+        await window.Browser.ExecuteScriptAsync("""
+            term.textarea.dispatchEvent(new KeyboardEvent('keydown', {key:'f', altKey:true, bubbles:true, cancelable:true}))
+            """);
+        await UntilAsync(() => Task.FromResult(window.FileMenu.IsSubmenuOpen), "Alt+F did not open the File menu.");
+        await OpenMenuAsync(window.ProfilesMenu);
+        var active = window.ProfilesMenu.Items.OfType<MenuItem>().Single(i => i.IsChecked);
+        var cmd = ShellProfile.All.Single(p => p.Key == "cmd");
+        Check(active.IsVisible && active.Header.ToString()!.Contains(cmd.Label), "Wrong shell selected.");
+        window.ProfilesMenu.IsSubmenuOpen = false;
+        window.FileMenu.IsSubmenuOpen = false;
+        await Dispatcher.Yield(DispatcherPriority.ContextIdle);
 
-        var help = await OpenMenuAsync(window.HelpButton);
-        Check(FindItem(help, "更新を確認").IsEnabled, "Missing update option.");
-        var about = FindItem(help, "使い方");
-        await CloseMenuAsync(help);
+        await OpenMenuAsync(window.HelpMenu);
+        Check(window.UpdateMenu.IsVisible && window.UpdateMenu.IsEnabled, "Missing update option.");
+        Check(window.AboutMenu.IsVisible && window.AboutMenu.IsEnabled, "Missing help option.");
+        window.HelpMenu.IsSubmenuOpen = false;
         // ShowDialog runs a nested dispatcher. Inspect and cancel from inside it.
         var inspect = window.Dispatcher.InvokeAsync(() =>
         {
@@ -225,14 +236,20 @@ internal static class Program
             }
             finally { dialog.DialogResult = false; }
         }, DispatcherPriority.ContextIdle);
-        about.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        window.AboutMenu.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         await inspect;
         Check(window.IsVisible && window.OwnedWindows.Count == 0, "Help did not close cleanly.");
     }
 
     private static async Task CheckSearchAndZoomAsync(MainWindow window)
     {
-        window.FindButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await ClickMenuAsync(window.EditMenu, window.SelectAllMenu);
+        await UntilAsync(async () => await window.Browser.ExecuteScriptAsync("""
+            term.getSelection().replace(/[\r\n]/g, '').includes('SARUTERM_SMOKE') &&
+                term.getSelection().includes('SHARED_日本語')
+            """) == "true", "Select All did not include both command and Japanese output.");
+        await window.Browser.ExecuteScriptAsync("term.clearSelection()");
+        await ClickMenuAsync(window.EditMenu, window.FindItemMenu);
         await UntilAsync(async () => await window.Browser.ExecuteScriptAsync(
             "document.activeElement.id === 'query' && !document.getElementById('find').hidden") == "true",
             "Search did not open.");
@@ -246,6 +263,19 @@ internal static class Program
               return hit && document.getElementById('find').hidden && !term.hasSelection();
             })()
             """) == "true", "Search did not select Japanese text or close cleanly.");
+
+        string initial = await window.Browser.ExecuteScriptAsync("term.options.fontSize");
+        async Task ZoomAsync(MenuItem item, string comparison)
+        {
+            await ClickMenuAsync(window.ViewMenu, item);
+            await UntilAsync(async () => await window.Browser.ExecuteScriptAsync(
+                $"term.options.fontSize {comparison} {initial}") == "true", $"Zoom failed: {item.Name}.");
+        }
+        await ZoomAsync(window.ZoomInMenu, ">");
+        await ZoomAsync(window.ZoomResetMenu, "===");
+        await ZoomAsync(window.ZoomOutMenu, "<");
+        await ZoomAsync(window.ZoomResetMenu, "===");
+
         Check(await window.Browser.ExecuteScriptAsync("""
             (() => {
               const key = k => term.textarea.dispatchEvent(new KeyboardEvent('keydown', {key:k, ctrlKey:true}));
@@ -266,7 +296,8 @@ internal static class Program
     private static Task ReadyAsync(MainWindow window) => UntilAsync(async () =>
     {
         Check(string.IsNullOrEmpty(window.ErrorMessage.Text), window.ErrorMessage.Text);
-        return window.SharingButton.IsEnabled && (await ScreenAsync(window)).TrimEnd().EndsWith('>');
+        return window.ToolsMenu.IsEnabled && window.SharingRead.IsEnabled &&
+            (await ScreenAsync(window)).TrimEnd().EndsWith('>');
     }, "Timed out waiting for terminal prompt.", 20);
 
     private static async Task UntilAsync(Func<Task<bool>> test, string message, int seconds = 5)

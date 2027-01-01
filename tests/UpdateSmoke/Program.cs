@@ -106,10 +106,10 @@ internal static class Smoke
                     }
                 }
                 app?.Refresh();
-                if (app?.MainWindowTitle.StartsWith(profile.Label, StringComparison.Ordinal) == true) break;
+                if (app?.MainWindowTitle.StartsWith($"SaruTerm - {profile.Label}", StringComparison.Ordinal) == true) break;
                 await Task.Delay(100);
             }
-            Check(app != null && app.MainWindowTitle.StartsWith(profile.Label, StringComparison.Ordinal),
+            Check(app != null && app.MainWindowTitle.StartsWith($"SaruTerm - {profile.Label}", StringComparison.Ordinal),
                 "The released GUI did not restart with the selected shell.");
             await Task.Delay(1500);
             Check(!app!.HasExited, "The restarted application exited unexpectedly.");

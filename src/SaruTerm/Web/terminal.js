@@ -95,6 +95,16 @@ function zoom(delta) {
   fit.fit();
 }
 
+// Deliver menu access keys to the native window even when WebView2 has focus.
+document.addEventListener('keydown', event => {
+  if (!event.altKey || event.ctrlKey || event.shiftKey || event.isComposing) return;
+  const key = event.key.toLowerCase();
+  if (!['f', 'e', 'v', 't', 'h'].includes(key)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  post('menu', { text: key });
+}, true);
+
 // Intercept before xterm handles control keys. Pass Ctrl+C to the shell if
 // nothing is selected and leave composition / AltGr keystrokes alone.
 term.attachCustomKeyEventHandler(event => {
@@ -106,6 +116,7 @@ term.attachCustomKeyEventHandler(event => {
   else if (!event.ctrlKey) return true;
   else if ((key === 'c' && (event.shiftKey || term.hasSelection())) || key === 'insert') copy();
   else if (key === 'v') post('paste');
+  else if (event.shiftKey && key === 'a') term.selectAll();
   else if (event.shiftKey && key === 'f') showFind();
   else if (event.shiftKey && key === 'n') post('new');
   else if (event.shiftKey && key === 'm') post('unshare');
@@ -140,11 +151,18 @@ host.addEventListener('message', ({data}) => {
     case 'output': term.write(data.text, () => post('rendered')); break;
     case 'focus': term.focus(); break;
     case 'paste': term.focus(); term.paste(data.text); break;
+    case 'copy': copy(); break;
+    case 'selectAll': term.selectAll(); break;
+    case 'clear': term.clear(); break;
     case 'find': showFind(); break;
+    case 'zoomIn': zoom(1); break;
+    case 'zoomOut': zoom(-1); break;
+    case 'zoomReset': zoom(0); break;
   }
 });
 term.onData(text => post('input', { text }));
 term.onTitleChange(text => post('title', { text }));
+term.onSelectionChange(() => post('selection', { selected: term.hasSelection() }));
 fit.fit();
 term.onResize(({cols, rows}) => post('resize', { cols, rows }));
 new ResizeObserver(() => fit.fit()).observe(terminalElement);

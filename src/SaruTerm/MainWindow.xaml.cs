@@ -5,7 +5,6 @@ using System.Text.Json;
 using System.Threading.Channels;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
@@ -33,8 +32,13 @@ public partial class MainWindow : Window
         InitializeComponent();
         _profile = profile;
         _directory = directory;
-        ProfileLabel.Text = profile.Label;
-        Title = $"{profile.Label}  —  SaruTerm";
+        SetWindowTitle();
+        foreach (var shell in ShellProfile.All.Where(p => File.Exists(p.Executable)))
+        {
+            var item = new MenuItem { Header = shell.Label.Replace("_", "__"), IsChecked = shell == profile };
+            item.Click += (_, _) => LaunchWindow(shell);
+            ProfilesMenu.Items.Add(item);
+        }
         ActivityFrame.BorderBrush = _outline;
         _pulseTimer.Tick += (_, _) =>
         {
@@ -107,17 +111,13 @@ public partial class MainWindow : Window
                 if (_finished && Text() == "\r") Close();
                 else _session?.Write(Text());
                 break;
-            case "title":
-                var title = Text();
-                ShellTitle.Text = title.Length > 140 ? title[..140] : title;
-                break;
+            case "title": SetWindowTitle(Text()); break;
+            case "selection": CopyMenu.IsEnabled = msg.GetProperty("selected").GetBoolean(); break;
+            case "menu": OpenMenu(Text()); break;
             case "new": LaunchWindow(_profile); break;
-            case "help": OpenHelp(HelpButton, new RoutedEventArgs()); break;
+            case "help": Dispatcher.InvokeAsync(() => ShowHelp(false)); break;
             case "unshare": SetSharing(ShareMode.Off); break;
-            case "copy":
-                try { Clipboard.SetText(Text()); }
-                catch (System.Runtime.InteropServices.COMException) { System.Media.SystemSounds.Beep.Play(); }
-                break;
+            case "copy": CopyText(Text()); break;
             case "paste": Dispatcher.InvokeAsync(Paste); break;
         }
     }
@@ -133,7 +133,7 @@ public partial class MainWindow : Window
                     QueueOutput($"\r\n\x1b[90m[プロセスはコード {code} で終了しました。Enter で閉じます]\x1b[0m\r\n");
                     _output.Writer.TryComplete();
                 });
-            SharingButton.IsEnabled = true;
+            EditMenu.IsEnabled = ViewMenu.IsEnabled = ToolsMenu.IsEnabled = true;
             Browser.Focus();
             Post(new { type = "focus" });
             PumpOutput();
@@ -166,8 +166,8 @@ public partial class MainWindow : Window
             }
             _finished = true;
             SetSharing(ShareMode.Off);
-            SharingButton.IsEnabled = false;
-            ShellTitle.Text = "終了しました";
+            ToolsMenu.IsEnabled = PasteMenu.IsEnabled = false;
+            SetWindowTitle("終了しました");
         }
         catch (OperationCanceledException) when (_closing.IsCancellationRequested) { }
         catch (Exception ex) { Fail(ex.Message); }
@@ -195,7 +195,7 @@ public partial class MainWindow : Window
         if (_closing.IsCancellationRequested) return;
         _closing.Cancel();
         SetSharing(ShareMode.Off);
-        SharingButton.IsEnabled = FindButton.IsEnabled = false;
+        ToolsMenu.IsEnabled = EditMenu.IsEnabled = ViewMenu.IsEnabled = false;
         _session?.Dispose();
         Browser.Visibility = Visibility.Collapsed;
         ErrorMessage.Text = message;
@@ -210,67 +210,67 @@ public partial class MainWindow : Window
         Browser.Dispose();
     }
 
-    private void OpenProfiles(object sender, RoutedEventArgs e)
+    private void SetWindowTitle(string? detail = null)
     {
-        var menu = new ContextMenu();
-        foreach (var profile in ShellProfile.All.Where(p => File.Exists(p.Executable)))
-        {
-            var item = new MenuItem { Header = profile.Label, IsChecked = profile == _profile };
-            item.Click += (_, _) => LaunchWindow(profile);
-            menu.Items.Add(item);
-        }
-        ShowMenu((Button)sender, menu);
+        string title = $"SaruTerm - {_profile.Label}";
+        if (!string.IsNullOrWhiteSpace(detail) && detail != _profile.Label &&
+            !detail.Equals(_profile.Executable, StringComparison.OrdinalIgnoreCase))
+            title += " - " + detail[..Math.Min(detail.Length, 140)];
+        Title = title;
     }
 
-    private void OpenHelp(object sender, RoutedEventArgs e)
+    private void OpenMenu(string key)
     {
-        var menu = new ContextMenu();
-        var update = new MenuItem { Header = "更新を確認…" };
-        var about = new MenuItem { Header = "使い方・Codex との接続・バージョン情報" };
-        void ShowHelp(bool check)
+        // WebView2 owns the keyboard while the shell has focus.
+        var menu = key switch
         {
-            var dialog = new HelpWindow(_profile, _directory, check) { Owner = this };
-            if (dialog.ShowDialog() == true) Close();
-            else Browser.Focus();
-        }
-        update.Click += (_, _) => ShowHelp(true);
-        about.Click += (_, _) => ShowHelp(false);
-        menu.Items.Add(update);
-        menu.Items.Add(about);
-        ShowMenu((Button)sender, menu);
+            "f" => FileMenu, "e" => EditMenu, "v" => ViewMenu,
+            "t" => ToolsMenu, "h" => HelpMenu, _ => null
+        };
+        if (menu?.IsEnabled != true) return;
+        menu.Focus();
+        menu.IsSubmenuOpen = true;
     }
 
-    private void OpenSharing(object sender, RoutedEventArgs e)
+    private void TerminalCommand(object sender, RoutedEventArgs e)
     {
-        var menu = new ContextMenu();
-        void Option(ShareMode mode, string label)
-        {
-            var item = new MenuItem { Header = label, IsChecked = (_share?.Mode ?? ShareMode.Off) == mode };
-            item.Click += (_, _) => SetSharing(mode);
-            menu.Items.Add(item);
-        }
-        Option(ShareMode.Off, "オフ");
-        Option(ShareMode.Read, "読み取りのみ");
-        Option(ShareMode.Control, "読み書き（コマンド実行を許可）");
-        menu.Items.Add(new MenuItem
-        {
-            Header = "同じ Windows ユーザーのアプリに\nこの端末の画面と履歴を共有します。" +
-                     (_share == null ? "" : $"\nID  {_share.ShortId} …"),
-            IsEnabled = false, FontSize = 12
-        });
-        ShowMenu((Button)sender, menu);
+        Browser.Focus();
+        Post(new { type = (string)((MenuItem)sender).Tag });
     }
 
-    private void ShowMenu(Button button, ContextMenu menu)
+    private void PasteFromMenu(object sender, RoutedEventArgs e)
     {
-        button.ContextMenu = menu;
-        menu.PlacementTarget = button;
-        menu.Placement = PlacementMode.Bottom;
-        menu.VerticalOffset = 3;
-        menu.Closed += (_, _) => Browser.Focus();
-        // Give the programmatically created menu access to the window's styles.
-        menu.Resources = Resources;
-        menu.IsOpen = true;
+        Browser.Focus();
+        Paste();
+    }
+
+    private static void CopyText(string text)
+    {
+        try { Clipboard.SetText(text); }
+        catch (System.Runtime.InteropServices.COMException) { System.Media.SystemSounds.Beep.Play(); }
+    }
+
+    private void CopyWindowId(object sender, RoutedEventArgs e)
+    {
+        if (_share != null) CopyText(_share.Id);
+        Browser.Focus();
+    }
+
+    private void ShowHelp(bool check)
+    {
+        var dialog = new HelpWindow(_profile, _directory, check) { Owner = this };
+        if (dialog.ShowDialog() == true) Close();
+        else Browser.Focus();
+    }
+
+    private void ShowAbout(object sender, RoutedEventArgs e) => ShowHelp(false);
+    private void ShowUpdates(object sender, RoutedEventArgs e) => ShowHelp(true);
+
+    private void ChangeSharing(object sender, RoutedEventArgs e)
+    {
+        SetSharing(sender == SharingControl ? ShareMode.Control :
+                   sender == SharingRead ? ShareMode.Read : ShareMode.Off);
+        Browser.Focus();
     }
 
     internal string? SharedId => _share?.Id;
@@ -281,13 +281,10 @@ public partial class MainWindow : Window
         {
             _share?.Dispose();
             _share = null;
-            ShareDot.Fill = Brushes.DarkGray;
-            ShareLabel.Text = "MCP オフ";
+            ShareLabel.Visibility = Visibility.Collapsed;
         }
         else if (!_finished && !_closing.IsCancellationRequested && _session != null)
         {
-            ShareDot.Fill = mode == ShareMode.Read ? Brushes.LightSkyBlue : Brushes.MediumAquamarine;
-            ShareLabel.Text = mode == ShareMode.Read ? "MCP 読み取り" : "MCP 操作可";
             if (_share != null) _share.Mode = mode;
             else
             {
@@ -299,8 +296,17 @@ public partial class MainWindow : Window
                 _ = _share.ListenAsync();
             }
         }
-        SharingButton.ToolTip = _share == null ? "このウィンドウのMCP共有を設定" :
-            $"共有中  {_share.ShortId} …  (Ctrl+Shift+M で停止)";
+        SharingOff.IsChecked = _share == null;
+        SharingRead.IsChecked = _share?.Mode == ShareMode.Read;
+        SharingControl.IsChecked = _share?.Mode == ShareMode.Control;
+        CopyIdMenu.IsEnabled = _share != null;
+        if (_share != null)
+        {
+            var readOnly = _share.Mode == ShareMode.Read;
+            ShareLabel.Foreground = readOnly ? Brushes.SteelBlue : Brushes.DarkGreen;
+            ShareLabel.Text = $"MCP {(readOnly ? "読み取り" : "読み書き")}   {_share.ShortId}";
+            ShareLabel.Visibility = Visibility.Visible;
+        }
     }
 
     private async Task<string> ReadScreenAsync(int rows)
@@ -329,20 +335,6 @@ public partial class MainWindow : Window
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "SaruTerm", MessageBoxButton.OK, MessageBoxImage.Error); }
     }
 
-    private void OnStateChanged(object? sender, EventArgs e)
-    {
-        bool full = WindowState == WindowState.Maximized;
-        MaxButton.Content = full ? "\uE923" : "\uE922";
-        Frame.Margin = new Thickness(full ? SystemParameters.WindowResizeBorderThickness.Left : 0);
-    }
-
-    private void Find(object sender, RoutedEventArgs e) { Browser.Focus(); Post(new { type = "find" }); }
     private void NewWindow(object sender, RoutedEventArgs e) => LaunchWindow(_profile);
-    private void Minimize(object sender, RoutedEventArgs e) => SystemCommands.MinimizeWindow(this);
-    private void Maximize(object sender, RoutedEventArgs e)
-    {
-        if (WindowState == WindowState.Maximized) SystemCommands.RestoreWindow(this);
-        else SystemCommands.MaximizeWindow(this);
-    }
     private void CloseWindow(object sender, RoutedEventArgs e) => Close();
 }
