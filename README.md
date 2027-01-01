@@ -67,6 +67,12 @@ codex mcp add saruterm -- "$env:LOCALAPPDATA\Programs\SaruTerm\SaruTerm.Mcp.exe"
 
 `wslDistribution` には `wsl.exe --list --verbose` に表示される空白なしの名前を指定します。省略すると WSL の既定のディストリビューションを使用します。Windows 全体の既定値は変更しません。`defaultProfile` は `wsl`、`pwsh`、`powershell`、`cmd` から選べます。`SaruTerm.exe -p cmd -d "C:\work"` のように起動時だけシェルや開始フォルダーを指定できます。
 
+### WSL の開始フォルダー
+
+WSL は通常、選択したディストリビューションの Linux ホームディレクトリ（`~`）で起動します。Windows の特定のフォルダーから始めるには、`SaruTerm.exe -p wsl -d "C:\work"` のように指定します。「＋」や Ctrl+Shift+N で新しいウィンドウを開くときも、起動時の指定を引き継ぎます。
+
+v0.1.0 からアプリ内更新した直後は、旧版が開始フォルダーを指定して再起動します。ホームから開始するには、そのウィンドウを閉じてスタートメニューから起動し直してください。
+
 ## ヘルプから更新する
 
 「ヘルプ」→「更新を確認」で [GitHub Releases](https://github.com/sarulab-ou/SaruTerm/releases) の最新正式版を確認します。新しい版があれば作業を保存し、同じインストール先のほかのウィンドウを閉じて「ダウンロードして再起動」を押します。

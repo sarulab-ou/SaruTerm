@@ -17,7 +17,7 @@ public partial class MainWindow : Window
 {
     private static readonly string Page = $"https://saruterm.invalid/index.html?build={Environment.OSVersion.Version.Build}";
     private readonly ShellProfile _profile;
-    private readonly string _directory;
+    private readonly string? _directory;
     private readonly CancellationTokenSource _closing = new();
     private readonly Channel<string> _output = Channel.CreateBounded<string>(64);
     private readonly DispatcherTimer _pulseTimer = new() { Interval = TimeSpan.FromMilliseconds(1650) };
@@ -28,7 +28,7 @@ public partial class MainWindow : Window
     private bool _started;
     private bool _finished;
 
-    internal MainWindow(ShellProfile profile, string directory)
+    internal MainWindow(ShellProfile profile, string? directory)
     {
         InitializeComponent();
         _profile = profile;
@@ -126,7 +126,8 @@ public partial class MainWindow : Window
     {
         try
         {
-            _session = ConPtySession.Start(_profile.Executable, _profile.Arguments, _directory, columns, rows,
+            _session = ConPtySession.Start(_profile.Executable, _profile.ShellArguments(_directory),
+                _directory ?? ShellProfile.DefaultDirectory, columns, rows,
                 QueueOutput, code =>
                 {
                     QueueOutput($"\r\n\x1b[90m[プロセスはコード {code} で終了しました。Enter で閉じます]\x1b[0m\r\n");
@@ -324,12 +325,7 @@ public partial class MainWindow : Window
 
     private void LaunchWindow(ShellProfile profile)
     {
-        var process = new ProcessStartInfo(Environment.ProcessPath!) { WorkingDirectory = _directory };
-        process.ArgumentList.Add("-p");
-        process.ArgumentList.Add(profile.Key);
-        process.ArgumentList.Add("-d");
-        process.ArgumentList.Add(_directory);
-        try { Process.Start(process)?.Dispose(); }
+        try { Process.Start(profile.NewWindowStartInfo(_directory))?.Dispose(); }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "SaruTerm", MessageBoxButton.OK, MessageBoxImage.Error); }
     }
 

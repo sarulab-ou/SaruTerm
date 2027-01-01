@@ -11,10 +11,10 @@ public partial class HelpWindow : Window
 {
     private readonly CancellationTokenSource _cancel = new();
     private readonly ShellProfile _profile;
-    private readonly string _directory;
+    private readonly string? _directory;
     private UpdateRelease? _release;
 
-    internal HelpWindow(ShellProfile profile, string directory, bool check)
+    internal HelpWindow(ShellProfile profile, string? directory, bool check)
     {
         InitializeComponent();
         _profile = profile;

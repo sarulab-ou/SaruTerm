@@ -20,7 +20,7 @@ if (args is ["--mcp"])
     while (!File.Exists(Path.Combine(Environment.CurrentDirectory, "stop"))) await Task.Delay(50, stop.Token);
     return;
 }
-if (args is ["-p", _, "-d", _])
+if (args is ["-p", ..])
 {
     File.WriteAllText("restart.tmp", JsonSerializer.Serialize(new { args, Environment.ProcessId }));
     File.Move("restart.tmp", "restart.json");
@@ -32,9 +32,9 @@ try
 {
     await Smoke.CheckDownload(root);
     Smoke.CheckZip(root);
-    await Smoke.Apply(root, "success");
-    await Smoke.Apply(root, "locked");
-    await Smoke.Apply(root, "tampered");
+    await Smoke.Apply(root, "success", "wsl", null);
+    await Smoke.Apply(root, "locked", "cmd", Path.GetPathRoot(root));
+    await Smoke.Apply(root, "tampered", "wsl", root);
     if (args is [string package])
     {
         string copy = Path.Combine(root, "published.zip");
@@ -231,7 +231,7 @@ internal static class Smoke
         Console.WriteLine("Verified ZIP paths, required files, version, duplicate and checksum rejection.");
     }
 
-    internal static async Task Apply(string root, string scenario)
+    internal static async Task Apply(string root, string scenario, string profile, string? work)
     {
         bool success = scenario == "success";
         string zip = Zip(root);
@@ -256,8 +256,7 @@ internal static class Smoke
         {
             using var worker = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "--worker")
                 { UseShellExecute = false, CreateNoWindow = true })!;
-            string work = scenario == "locked" ? Path.GetPathRoot(root)! : root;
-            var start = UpdateLauncher.StartInfo(update, target, worker.Id, "cmd", work, showErrors: false);
+            var start = UpdateLauncher.StartInfo(update, target, worker.Id, profile, work, showErrors: false);
             Check(start.CreateNoWindow && !start.UseShellExecute, "Visible helper");
             using var helper = Process.Start(start)!;
             await Task.Delay(200);
@@ -281,7 +280,8 @@ internal static class Smoke
                 File.Exists(zip), "Unrelated file overwritten");
             for (int i = 0; i < 50 && !File.Exists(PathIn("restart.json")); i++) await Task.Delay(100);
             var restarted = JsonElement.Parse(File.ReadAllText(PathIn("restart.json")));
-            Check(restarted.GetProperty("args").Deserialize<string[]>()!.SequenceEqual(new[] { "-p", "cmd", "-d", work }), "Restart arguments");
+            string[] expected = work == null ? ["-p", "wsl"] : ["-p", profile, "-d", work];
+            Check(restarted.GetProperty("args").Deserialize<string[]>()!.SequenceEqual(expected), "Restart arguments");
             try
             {
                 using var process = Process.GetProcessById(restarted.GetProperty("ProcessId").GetInt32());

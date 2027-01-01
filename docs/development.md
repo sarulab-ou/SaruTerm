@@ -24,7 +24,7 @@ dotnet build SaruTerm.slnx -c Release
 ./scripts/Build-Installer.ps1
 ./scripts/Test-Installer.ps1
 ./scripts/Test-Codex.ps1
-./scripts/Test.ps1 -UpdateZip artifacts/release/SaruTerm-0.1.0-Update-x64.zip
+./scripts/Test.ps1 -UpdateZip artifacts/release/SaruTerm-0.1.1-Update-x64.zip
 ```
 
 - NSIS は Ubuntu のパッケージをハッシュ確認して `.tools` に展開します。システムへのインストールは行いません。

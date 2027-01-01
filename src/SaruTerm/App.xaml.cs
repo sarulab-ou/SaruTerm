@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 using System.Windows;
@@ -66,14 +67,40 @@ internal sealed record ShellProfile(string Key, string Label, string Executable,
             Settings.WslDistribution is string name ? $"--distribution {name}" : "")
     ];
 
-    public static (ShellProfile, string) Parse(string[] args)
+    // The host process always needs a Windows working directory. Only a user
+    // supplied -d should override WSL's Linux home, including in child windows.
+    public static string DefaultDirectory { get; } = ResolveDefaultDirectory();
+
+    private static string ResolveDefaultDirectory()
     {
-        var profile = All.FirstOrDefault(p => p.Key == Settings.DefaultProfile && File.Exists(p.Executable))
-                      ?? All.First(p => File.Exists(p.Executable));
         string directory = Environment.CurrentDirectory;
         if (Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory).Equals(directory, StringComparison.OrdinalIgnoreCase)
             || SystemDir.Equals(directory, StringComparison.OrdinalIgnoreCase))
-            directory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            return Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return directory;
+    }
+
+    public string ShellArguments(string? directory) =>
+        Key == "wsl" && directory == null ? (Arguments + " --cd ~").TrimStart() : Arguments;
+
+    public ProcessStartInfo NewWindowStartInfo(string? directory)
+    {
+        var process = new ProcessStartInfo(Environment.ProcessPath!) { WorkingDirectory = directory ?? DefaultDirectory };
+        process.ArgumentList.Add("-p");
+        process.ArgumentList.Add(Key);
+        if (directory != null)
+        {
+            process.ArgumentList.Add("-d");
+            process.ArgumentList.Add(directory);
+        }
+        return process;
+    }
+
+    public static (ShellProfile, string?) Parse(string[] args)
+    {
+        var profile = All.FirstOrDefault(p => p.Key == Settings.DefaultProfile && File.Exists(p.Executable))
+                      ?? All.First(p => File.Exists(p.Executable));
+        string? directory = null;
         for (int i = 0; i < args.Length; i += 2)
         {
             if (i + 1 >= args.Length || args[i] is not ("-p" or "-d"))

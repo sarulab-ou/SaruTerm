@@ -13,6 +13,8 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        // Keep the test host independent of any running, installed SaruTerm.
+        Environment.SetEnvironmentVariable("WEBVIEW2_USER_DATA_FOLDER", Path.Combine(AppContext.BaseDirectory, "WebView2"));
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.Startup += async (_, _) =>
         {
@@ -38,27 +40,55 @@ internal static class Program
     {
         var (profile, directory) = ShellProfile.Parse([]);
         Check(profile.Key == "wsl" && profile.Label == distribution, "Unexpected default profile.");
+        Check(directory == null, "Default WSL launch unexpectedly specified a Windows directory.");
         Check(ShellProfile.Parse(["-p", "cmd"]).Item1.Key == "cmd", "Explicit profile did not take precedence.");
+        await using var client = new Client();
+        await client.InitializeAsync();
+        await CheckWslDirectoryAsync(client, profile, directory, distribution, "\"$HOME\"");
+
+        var repo = Environment.CurrentDirectory;
+        var (explicitProfile, explicitDirectory) = ShellProfile.Parse(["-p", "wsl", "-d", repo]);
+        Check(explicitDirectory == repo, "Explicit -d was not preserved.");
+        // Ask WSL for its own mount mapping. Quote the Windows path as a literal in Bash.
+        var expected = "\"$(wslpath -u '" + repo.Replace("'", "'\\''") + "')\"";
+        await CheckWslDirectoryAsync(client, explicitProfile, explicitDirectory, distribution, expected);
+        Console.WriteLine($"WSL OK: {distribution}, default HOME, explicit -d, CLI override, Japanese I/O via MCP.");
+    }
+
+    private static async Task CheckWslDirectoryAsync(Client client, ShellProfile profile, string? directory,
+        string distribution, string expected)
+    {
+        var launch = profile.NewWindowStartInfo(directory);
+        Check(launch.ArgumentList.Contains("-d") == (directory != null),
+            "New window did not preserve whether -d was supplied.");
+        Check(ShellProfile.Parse(launch.ArgumentList.ToArray()) == (profile, directory),
+            "New window changed the requested profile or directory.");
+        Check(profile.ShellArguments(directory).EndsWith("--cd ~", StringComparison.Ordinal) == (directory == null),
+            "Unexpected WSL home argument.");
         var window = new MainWindow(profile, directory) { ShowActivated = false };
         window.Show();
         await UntilAsync(() => Task.FromResult(window.SharingButton.IsEnabled), "ConPTY did not start.", 15);
         Check(window.SharedId == null, "WSL was shared automatically.");
-        await using var client = new Client();
-        await client.InitializeAsync();
         await UntilAsync(async () => !string.IsNullOrWhiteSpace(await ScreenAsync(window)), "No WSL output.", 12);
         if (!window.SharingButton.IsEnabled) throw new Exception("WSL exited: " + await ScreenAsync(window));
         window.SetSharing(ShareMode.Control);
-        var id = window.SharedId!;
+        var id = window.SharedId ?? throw new Exception("No shared WSL ID.");
+        // Print the comparison status, not the path. The typed command cannot match the expanded marker.
         await client.CallAsync("saruterm_send", new
         {
-            id, text = """ printf 'SaruTerm-%s 日本語\n' "$WSL_DISTRO_NAME" """, enter = true
+            id, text = $" test \"$PWD\" = {expected}; " + """printf 'SaruTerm-%s 日本語 cwd=%d\n' "$WSL_DISTRO_NAME" "$?" """,
+            enter = true
         });
-        await UntilAsync(async () => (await ScreenAsync(window)).Contains($"SaruTerm-{distribution} 日本語"),
-            "The selected WSL distribution did not echo the expected marker.", 20);
-        Check((await client.CallAsync("saruterm_read", new { id })).Contains($"SaruTerm-{distribution} 日本語"),
-            "MCP could not read WSL output.");
+        var marker = $"SaruTerm-{distribution} 日本語 cwd=";
+        await UntilAsync(async () =>
+        {
+            var screen = await ScreenAsync(window);
+            return screen.Contains(marker + "0") || screen.Contains(marker + "1");
+        }, "The selected WSL distribution did not echo the expected marker.", 20);
+        Check((await client.CallAsync("saruterm_read", new { id })).Contains(marker + "0"),
+            directory == null ? "WSL did not start in HOME." : "WSL did not honor -d.");
         window.SetSharing(ShareMode.Off);
-        Console.WriteLine($"WSL OK: default profile, CLI override, {distribution}, Japanese I/O via MCP.");
+        window.Close();
     }
 
     private static async Task ExerciseAsync()

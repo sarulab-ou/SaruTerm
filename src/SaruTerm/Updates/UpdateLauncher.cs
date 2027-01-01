@@ -8,27 +8,33 @@ namespace SaruTerm.Updates;
 
 internal static class UpdateLauncher
 {
-    internal static void Start(PreparedUpdate update, string profile, string directory)
+    internal static void Start(PreparedUpdate update, string profile, string? directory)
     {
         var info = StartInfo(update, AppContext.BaseDirectory, Environment.ProcessId, profile, directory);
         using var process = Process.Start(info) ?? throw new IOException("更新用プロセスを起動できませんでした。");
     }
 
     internal static ProcessStartInfo StartInfo(PreparedUpdate update, string installation, int processId,
-        string profile, string directory, bool showErrors = true)
+        string profile, string? directory, bool showErrors = true)
     {
         var target = Path.TrimEndingDirectorySeparator(Path.GetFullPath(installation));
         if (!Path.IsPathFullyQualified(installation) || Path.GetDirectoryName(target) is not string parent ||
             !File.Exists(Path.Combine(target, "SaruTerm.exe")))
             throw new ArgumentException("SaruTermの更新先を確認できません。");
-        if (profile is not ("pwsh" or "powershell" or "cmd" or "wsl") || !Directory.Exists(directory))
-            throw new ArgumentException("再起動時のシェルまたは作業フォルダーが無効です。");
+        if (profile is not ("pwsh" or "powershell" or "cmd" or "wsl"))
+            throw new ArgumentException("再起動時のシェルが無効です。");
 
-        // Existing Windows directories cannot contain quotes. Escape any run of
-        // trailing backslashes before the closing quote, including a drive root.
-        directory = Path.GetFullPath(directory);
-        string trailing = new('\\', directory.Length - directory.TrimEnd('\\').Length);
-        string arguments = $"-p {profile} -d \"{directory}{trailing}\"";
+        // Leave an implicit WSL directory unset so the distribution selects its home.
+        string arguments = $"-p {profile}";
+        if (profile != "wsl") directory ??= ShellProfile.DefaultDirectory;
+        if (directory != null)
+        {
+            if (!Directory.Exists(directory)) throw new ArgumentException("再起動時の作業フォルダーが無効です。");
+            // Escape trailing backslashes before the closing quote, including a drive root.
+            directory = Path.GetFullPath(directory);
+            string trailing = new('\\', directory.Length - directory.TrimEnd('\\').Length);
+            arguments += $" -d \"{directory}{trailing}\"";
+        }
         string transaction = Path.Combine(parent, ".SaruTerm-update-" + Guid.NewGuid().ToString("N"));
         byte[] request = JsonSerializer.SerializeToUtf8Bytes(new
         {
